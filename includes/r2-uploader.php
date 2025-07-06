@@ -1,0 +1,274 @@
+<?php
+// Pastikan file tidak diakses secara langsung
+if (! defined('ABSPATH')) {
+    exit;
+}
+
+// Periksa apakah AWS SDK sudah dimuat oleh Composer.
+// Jika tidak, kemungkinan besar plugin tidak akan berfungsi.
+if (! class_exists('Aws\S3\S3Client')) {
+    // Plugin utama (iwakpeyeko_offloader.php) sudah menampilkan notice,
+    // jadi di sini kita hanya memastikan tidak ada eksekusi lebih lanjut.
+    return;
+}
+
+use Aws\S3\S3Client;
+use Aws\Exception\AwsException;
+
+/**
+ * Mengunggah file ke Cloudflare R2
+ *
+ * @param array $file Informasi file yang diunggah.
+ * @return array Modifikasi informasi file jika berhasil diunggah.
+ */
+function iwp_offloader_upload_to_r2($file)
+{
+    // Dapatkan pengaturan R2 dari database
+    $options = get_option('iwp_offloader_settings');
+
+    // Periksa apakah fitur upload ke R2 diaktifkan
+    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes') {
+        return $file; // Kembali ke proses upload WordPress normal jika tidak diaktifkan
+    }
+
+    // Validasi pengaturan R2
+    $required_settings = array('r2_endpoint', 'r2_bucket', 'r2_access_key', 'r2_secret_key', 'r2_bucket_url');
+    foreach ($required_settings as $setting) {
+        if (empty($options[$setting])) {
+            add_filter('wp_handle_upload_error', function ($error) use ($setting) {
+                return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Pengaturan '$setting' tidak lengkap. Unggahan ke R2 dinonaktifkan.";
+            });
+            return $file; // Kembali ke proses normal atau tampilkan error jika pengaturan tidak lengkap
+        }
+    }
+
+    // Persiapkan kredensial dan konfigurasi S3Client
+    $s3_client_args = array(
+        'version'     => 'latest',
+        'region'      => sanitize_text_field($options['r2_region']),
+        'endpoint'    => sanitize_url($options['r2_endpoint']),
+        'credentials' => array(
+            'key'    => sanitize_text_field($options['r2_access_key']),
+            'secret' => sanitize_text_field($options['r2_secret_key']),
+        ),
+        'http'        => [
+            'verify' => false // Set ke true di produksi jika ada masalah SSL. Untuk R2, false mungkin diperlukan untuk beberapa konfigurasi.
+        ]
+    );
+
+    // Inisialisasi S3Client
+    try {
+        $s3Client = new S3Client($s3_client_args);
+    } catch (AwsException $e) {
+        error_log('IWP Offloader S3Client Error: ' . $e->getMessage());
+        add_filter('wp_handle_upload_error', function ($error) use ($e) {
+            return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Gagal menginisialisasi S3 Client: " . $e->getMessage();
+        });
+        return $file;
+    }
+
+    // Dapatkan jalur relatif dari base upload directory WordPress
+    $uploads_dir = wp_get_upload_dir();
+    $relative_path = str_replace($uploads_dir['basedir'], '', $file['file']);
+    // Hapus slash di awal jika ada
+    $relative_path = ltrim($relative_path, '/');
+
+    // Tentukan path objek di R2
+    $object_path = $relative_path;
+
+    // Tentukan ACL
+    $object_acl = sanitize_text_field($options['r2_object_acl']);
+
+    // Parameter untuk upload
+    $upload_params = array(
+        'Bucket'     => sanitize_text_field($options['r2_bucket']),
+        'Key'        => $object_path,
+        'SourceFile' => $file['file'], // Lokasi file sementara di server
+        'ACL'        => $object_acl,
+        'ContentType' => $file['type'],
+    );
+
+    try {
+        // Unggah file
+        $result = $s3Client->putObject($upload_params);
+
+        // Jika berhasil diunggah, hapus file lokal dan ubah URL
+        if (isset($result['ObjectURL'])) {
+            // Hapus file lokal setelah diunggah ke R2
+            unlink($file['file']);
+
+            // Ganti URL file di data WordPress dengan URL R2
+            // Pastikan URL bucket berakhir dengan slash, agar penggabungan path benar
+            $file['url'] = trailingslashit(sanitize_url($options['r2_bucket_url'])) . $object_path;
+
+            error_log('File uploaded to R2: ' . $file['url']);
+        }
+    } catch (AwsException $e) {
+        // Log error untuk debugging
+        error_log('IWP Offloader Upload Error: ' . $e->getMessage());
+        add_filter('wp_handle_upload_error', function ($error) use ($e) {
+            return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Gagal mengunggah file ke R2: " . $e->getMessage();
+        });
+        // Jika gagal, biarkan WordPress menyimpan file secara lokal
+    }
+
+    return $file;
+}
+
+// Hook ke 'wp_handle_upload' untuk mencegat proses upload media
+// Prioritas tinggi (9) agar dijalankan sebelum filter lain mengubah path.
+add_filter('wp_handle_upload', 'iwp_offloader_upload_to_r2', 9);
+
+/**
+ * Filter untuk mengubah URL file yang sudah ada di database atau post content.
+ * Ini penting agar gambar yang sudah diupload ke R2 bisa diakses dengan URL R2.
+ */
+function iwp_offloader_replace_attachment_url($url, $post_id)
+{
+    $options = get_option('iwp_offloader_settings');
+
+    // Hanya lakukan penggantian jika offload diaktifkan dan bucket URL ada
+    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
+        return $url;
+    }
+
+    $uploads_dir = wp_get_upload_dir();
+    $base_upload_url = trailingslashit($uploads_dir['baseurl']); // URL dasar unggahan WordPress
+
+    // Periksa apakah URL saat ini dimulai dengan URL unggahan lokal
+    if (strpos($url, $base_upload_url) === 0) {
+        $relative_path = str_replace($base_upload_url, '', $url);
+        $new_url = trailingslashit(sanitize_url($options['r2_bucket_url'])) . $relative_path;
+        return $new_url;
+    }
+
+    return $url;
+}
+add_filter('wp_get_attachment_url', 'iwp_offloader_replace_attachment_url', 10, 2);
+add_filter('wp_calculate_image_srcset', 'iwp_offloader_replace_attachment_url_srcset', 10, 5); // Untuk srcset
+
+/**
+ * Filter untuk memastikan URL di srcset juga mengarah ke R2
+ */
+function iwp_offloader_replace_attachment_url_srcset($sources, $size_array, $image_src, $image_meta, $attachment_id)
+{
+    $options = get_option('iwp_offloader_settings');
+
+    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
+        return $sources;
+    }
+
+    $uploads_dir = wp_get_upload_dir();
+    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
+    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+
+    foreach ($sources as $key => $source) {
+        if (strpos($source['url'], $base_upload_url) === 0) {
+            $relative_path = str_replace($base_upload_url, '', $source['url']);
+            $sources[$key]['url'] = $r2_bucket_url . $relative_path;
+        }
+    }
+
+    return $sources;
+}
+
+
+/**
+ * Filter untuk memastikan URL gambar di konten post juga mengarah ke R2
+ */
+function iwp_offloader_replace_content_urls($content)
+{
+    $options = get_option('iwp_offloader_settings');
+
+    // Hanya lakukan penggantian jika offload diaktifkan dan bucket URL ada
+    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
+        return $content;
+    }
+
+    $uploads_dir = wp_get_upload_dir();
+    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
+    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+
+    // Gunakan regex untuk mengganti URL gambar dalam konten
+    // Ini mencakup berbagai tag HTML seperti <img>, <source>, dll.
+    $pattern = '/(?<=[="\'(])' . preg_quote($base_upload_url, '/') . '([^\'"\)]+)(?=["\'\)])/';
+    $content = preg_replace($pattern, $r2_bucket_url . '$1', $content);
+
+    return $content;
+}
+add_filter('the_content', 'iwp_offloader_replace_content_urls');
+add_filter('widget_text', 'iwp_offloader_replace_content_urls'); // Untuk widget teks
+add_filter('post_thumbnail_html', 'iwp_offloader_replace_content_urls'); // Untuk featured image
+
+/**
+ * Fungsi untuk menguji koneksi ke Cloudflare R2.
+ * Ini akan mencoba membuat S3Client dan mengambil daftar bucket.
+ *
+ * @param array $options Pengaturan plugin.
+ * @return array Hasil tes (status dan pesan).
+ */
+function iwp_offloader_test_r2_connection($options)
+{
+    // Validasi pengaturan R2 minimum
+    $required_settings = array('r2_endpoint', 'r2_bucket', 'r2_access_key', 'r2_secret_key');
+    foreach ($required_settings as $setting) {
+        if (empty($options[$setting])) {
+            return array(
+                'status'  => 'error',
+                'message' => "Pengaturan '$setting' tidak lengkap. Silakan isi semua bidang yang diperlukan."
+            );
+        }
+    }
+
+    $s3_client_args = array(
+        'version'     => 'latest',
+        'region'      => sanitize_text_field($options['r2_region']),
+        'endpoint'    => sanitize_url($options['r2_endpoint']),
+        'credentials' => array(
+            'key'    => sanitize_text_field($options['r2_access_key']),
+            'secret' => sanitize_text_field($options['r2_secret_key']),
+        ),
+        'http'        => [
+            'verify' => false // Set ke true di produksi jika ada masalah SSL
+        ]
+    );
+
+    try {
+        $s3Client = new S3Client($s3_client_args);
+
+        // Coba untuk mendapatkan daftar objek di bucket yang ditentukan
+        // Ini akan memverifikasi kredensial dan akses bucket.
+        $bucket_name = sanitize_text_field($options['r2_bucket']);
+        $s3Client->listObjectsV2([
+            'Bucket'  => $bucket_name,
+            'MaxKeys' => 1, // Kita hanya perlu tahu apakah kita bisa mengaksesnya
+        ]);
+
+        return array(
+            'status'  => 'success',
+            'message' => 'Koneksi ke Cloudflare R2 berhasil dan bucket dapat diakses!'
+        );
+    } catch (AwsException $e) {
+        // Tangkap pengecualian AWS SDK
+        $error_message = $e->getMessage();
+        if (strpos($error_message, 'Forbidden') !== false || strpos($error_message, 'Access Denied') !== false) {
+            $error_message = 'Akses Ditolak. Pastikan Access Key, Secret Key, dan nama Bucket sudah benar dan memiliki izin yang memadai.';
+        } elseif (strpos($error_message, 'Endpoint') !== false) {
+            $error_message = 'Endpoint tidak valid atau tidak dapat dijangkau. Pastikan URL Endpoint R2 sudah benar.';
+        } elseif (strpos($error_message, 'NoSuchBucket') !== false) {
+            $error_message = 'Bucket tidak ditemukan. Pastikan nama Bucket R2 sudah benar.';
+        }
+        error_log('IWP Offloader Test Connection Error: ' . $e->getMessage());
+        return array(
+            'status'  => 'error',
+            'message' => 'Gagal terhubung ke Cloudflare R2: ' . $error_message
+        );
+    } catch (Exception $e) {
+        // Tangkap pengecualian umum lainnya
+        error_log('IWP Offloader Test Connection General Error: ' . $e->getMessage());
+        return array(
+            'status'  => 'error',
+            'message' => 'Terjadi kesalahan tidak terduga: ' . $e->getMessage()
+        );
+    }
+}
