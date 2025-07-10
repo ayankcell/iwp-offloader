@@ -76,13 +76,21 @@ function iwp_offloader_upload_to_r2($file)
     // Tentukan path objek di R2
     $object_path = $relative_path;
 
+    // TAMBAHAN: Tambahkan prefix folder R2 jika diatur
+    if (!empty($options['r2_upload_path_prefix'])) {
+        $prefix = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/');
+        if (!empty($prefix)) {
+            $object_path = $prefix . '/' . $object_path;
+        }
+    }
+
     // Tentukan ACL
     $object_acl = sanitize_text_field($options['r2_object_acl']);
 
     // Parameter untuk upload
     $upload_params = array(
         'Bucket'     => sanitize_text_field($options['r2_bucket']),
-        'Key'        => $object_path,
+        'Key'        => $object_path, // Gunakan $object_path yang sudah ditambahkan prefix
         'SourceFile' => $file['file'], // Lokasi file sementara di server
         'ACL'        => $object_acl,
         'ContentType' => $file['type'],
@@ -99,7 +107,8 @@ function iwp_offloader_upload_to_r2($file)
 
             // Ganti URL file di data WordPress dengan URL R2
             // Pastikan URL bucket berakhir dengan slash, agar penggabungan path benar
-            $file['url'] = trailingslashit(sanitize_url($options['r2_bucket_url'])) . $object_path;
+            $r2_base_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+            $file['url'] = $r2_base_url . $object_path; // Gunakan $object_path yang sudah ada prefix-nya
 
             error_log('File uploaded to R2: ' . $file['url']);
         }
@@ -120,6 +129,20 @@ function iwp_offloader_upload_to_r2($file)
 add_filter('wp_handle_upload', 'iwp_offloader_upload_to_r2', 9);
 
 /**
+ * Fungsi pembantu untuk mendapatkan URL dasar R2 dengan prefix
+ * @param array $options Pengaturan plugin.
+ * @return string URL dasar R2 yang sudah memperhitungkan prefix.
+ */
+function iwp_offloader_get_r2_prefixed_base_url($options) {
+    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+    $prefix_path = '';
+    if (!empty($options['r2_upload_path_prefix'])) {
+        $prefix_path = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/') . '/';
+    }
+    return $r2_bucket_url . $prefix_path;
+}
+
+/**
  * Filter untuk mengubah URL file yang sudah ada di database atau post content.
  * Ini penting agar gambar yang sudah diupload ke R2 bisa diakses dengan URL R2.
  */
@@ -138,7 +161,8 @@ function iwp_offloader_replace_attachment_url($url, $post_id)
     // Periksa apakah URL saat ini dimulai dengan URL unggahan lokal
     if (strpos($url, $base_upload_url) === 0) {
         $relative_path = str_replace($base_upload_url, '', $url);
-        $new_url = trailingslashit(sanitize_url($options['r2_bucket_url'])) . $relative_path;
+        // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
+        $new_url = iwp_offloader_get_r2_prefixed_base_url($options) . $relative_path;
         return $new_url;
     }
 
@@ -160,12 +184,13 @@ function iwp_offloader_replace_attachment_url_srcset($sources, $size_array, $ima
 
     $uploads_dir = wp_get_upload_dir();
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+    // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
+    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
 
     foreach ($sources as $key => $source) {
         if (strpos($source['url'], $base_upload_url) === 0) {
             $relative_path = str_replace($base_upload_url, '', $source['url']);
-            $sources[$key]['url'] = $r2_bucket_url . $relative_path;
+            $sources[$key]['url'] = $r2_prefixed_base_url . $relative_path;
         }
     }
 
@@ -187,18 +212,47 @@ function iwp_offloader_replace_content_urls($content)
 
     $uploads_dir = wp_get_upload_dir();
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
+    // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
+    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
 
     // Gunakan regex untuk mengganti URL gambar dalam konten
     // Ini mencakup berbagai tag HTML seperti <img>, <source>, dll.
+    // Regex ini mencari URL yang diawali dengan $base_upload_url
     $pattern = '/(?<=[="\'(])' . preg_quote($base_upload_url, '/') . '([^\'"\)]+)(?=["\'\)])/';
-    $content = preg_replace($pattern, $r2_bucket_url . '$1', $content);
+    $content = preg_replace($pattern, $r2_prefixed_base_url . '$1', $content);
 
     return $content;
 }
-add_filter('the_content', 'iwp_offloader_replace_content_urls');
-add_filter('widget_text', 'iwp_offloader_replace_content_urls'); // Untuk widget teks
-add_filter('post_thumbnail_html', 'iwp_offloader_replace_content_urls'); // Untuk featured image
+add_filter('the_content', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
+add_filter('widget_text', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
+add_filter('post_thumbnail_html', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
+
+/**
+ * Filter tambahan untuk mengganti URL gambar di atribut HTML gambar
+ * Ini melengkapi wp_get_attachment_url untuk memastikan semua atribut URL gambar diubah.
+ * Prioritas lebih rendah dari WP.com CDN
+ * @param array $attr Array atribut gambar.
+ * @return array Atribut gambar yang dimodifikasi.
+ */
+function iwp_offloader_replace_image_attributes($attr) {
+    $options = get_option('iwp_offloader_settings');
+
+    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
+        return $attr;
+    }
+
+    $uploads_dir = wp_get_upload_dir();
+    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
+    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
+
+    if (isset($attr['src']) && strpos($attr['src'], $base_upload_url) === 0) {
+        $relative_path = str_replace($base_upload_url, '', $attr['src']);
+        $attr['src'] = $r2_prefixed_base_url . $relative_path;
+    }
+
+    return $attr;
+}
+add_filter('wp_get_attachment_image_attributes', 'iwp_offloader_replace_image_attributes', 10); // Tambahkan filter ini
 
 /**
  * Fungsi untuk menguji koneksi ke Cloudflare R2.

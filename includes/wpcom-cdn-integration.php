@@ -53,7 +53,7 @@ function iwp_offloader_build_wpcom_cdn_url($src, $width = '', $height = '', $lb 
 /**
  * Fungsi helper untuk memudahkan pemanggilan i.wp.com CDN.
  *
- * @param string $image_url URL gambar asli.
+ * @param string $image_url, URL gambar asli.
  * @param array $options Opsi tambahan (width, height, lb).
  * @return string URL gambar yang sudah diubah ke i.wp.com.
  */
@@ -171,10 +171,11 @@ function iwp_offloader_filter_srcset_urls($sources, $size_array)
 // Hook konten dan thumbnail, hanya jika opsi diaktifkan
 // Kita tidak bisa meletakkan get_option di luar fungsi karena ini dieksekusi terlalu awal.
 // Filter akan dicek di dalam setiap fungsi callback.
-add_filter('post_thumbnail_html', 'iwp_offloader_process_img_html', 15);
-add_filter('the_content', 'iwp_offloader_process_img_html', 15);
-add_filter('widget_text', 'iwp_offloader_process_img_html', 15);
-add_filter('wp_get_attachment_image_attributes', 'iwp_offloader_process_img_html', 15);
+// PRIORITAS 20 agar berjalan SETELAH filter R2 (yang prioritasnya 10)
+add_filter('post_thumbnail_html', 'iwp_offloader_process_img_html', 20);
+add_filter('the_content', 'iwp_offloader_process_img_html', 20);
+add_filter('widget_text', 'iwp_offloader_process_img_html', 20);
+add_filter('wp_get_attachment_image_attributes', 'iwp_offloader_process_img_html', 20); // Prioritas 20, R2 sekarang punya prioritas 10
 
-add_filter('render_block', 'iwp_offloader_render_block_filter', 10, 2);
-add_filter('wp_calculate_image_srcset', 'iwp_offloader_filter_srcset_urls', 10, 2);
+add_filter('render_block', 'iwp_offloader_render_block_filter', 20, 2);
+add_filter('wp_calculate_image_srcset', 'iwp_offloader_filter_srcset_urls', 20, 2); // Prioritas 20, R2 sudah prioritas 10
