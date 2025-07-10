@@ -1,6 +1,6 @@
 <?php
 // Pastikan file tidak diakses secara langsung
-if (! defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
@@ -61,7 +61,7 @@ function iwp_offloader_img($image_url, $options = [])
 {
     $default_options = ['width' => '', 'height' => '', 'lb' => ''];
     $options = array_merge($default_options, $options);
-
+    
     return iwp_offloader_build_wpcom_cdn_url($image_url, $options['width'], $options['height'], $options['lb']);
 }
 
@@ -74,16 +74,16 @@ function iwp_offloader_img($image_url, $options = [])
 function iwp_offloader_process_img_html($html)
 {
     // Dapatkan pengaturan plugin
-    $options = get_option('iwp_offloader_settings');
+    $options = get_option( 'iwp_offloader_settings' );
 
     // Hanya proses jika opsi 'enable_wpcom_cdn' diaktifkan
-    if (! isset($options['enable_wpcom_cdn']) || $options['enable_wpcom_cdn'] !== 'yes') {
+    if ( ! isset( $options['enable_wpcom_cdn'] ) || $options['enable_wpcom_cdn'] !== 'yes' ) {
         return $html;
     }
 
     libxml_use_internal_errors(true);
     $dom = new DOMDocument();
-
+    
     if (! $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD)) {
         return $html;
     }
@@ -112,7 +112,7 @@ function iwp_offloader_process_img_html($html)
     }
 
     $modified_html = $dom->saveHTML();
-    $modified_html = preg_replace('/^<!DOCTYPE.+?>/', '', str_replace(array('<html>', '</html>', '<body>', '</body>'), array('', '', '', ''), $modified_html));
+    $modified_html = preg_replace('/^<!DOCTYPE.+?>/', '', str_replace( array('<html>', '</html>', '<body>', '</body>'), array('', '', '', ''), $modified_html));
     return $modified_html;
 }
 
@@ -127,10 +127,10 @@ function iwp_offloader_process_img_html($html)
 function iwp_offloader_render_block_filter($block_content, $block)
 {
     // Dapatkan pengaturan plugin
-    $options = get_option('iwp_offloader_settings');
+    $options = get_option( 'iwp_offloader_settings' );
 
     // Hanya proses jika opsi 'enable_wpcom_cdn' diaktifkan
-    if (! isset($options['enable_wpcom_cdn']) || $options['enable_wpcom_cdn'] !== 'yes') {
+    if ( ! isset( $options['enable_wpcom_cdn'] ) || $options['enable_wpcom_cdn'] !== 'yes' ) {
         return $block_content;
     }
 
@@ -152,10 +152,10 @@ function iwp_offloader_render_block_filter($block_content, $block)
 function iwp_offloader_filter_srcset_urls($sources, $size_array)
 {
     // Dapatkan pengaturan plugin
-    $options = get_option('iwp_offloader_settings');
+    $options = get_option( 'iwp_offloader_settings' );
 
     // Hanya proses jika opsi 'enable_wpcom_cdn' diaktifkan
-    if (! isset($options['enable_wpcom_cdn']) || $options['enable_wpcom_cdn'] !== 'yes') {
+    if ( ! isset( $options['enable_wpcom_cdn'] ) || $options['enable_wpcom_cdn'] !== 'yes' ) {
         return $sources;
     }
 

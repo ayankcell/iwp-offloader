@@ -153,15 +153,15 @@ function iwp_offloader_settings_init()
 
     // --- BAGIAN BARU UNTUK OPSI WPCOM CDN ---
     add_settings_section(
-        'iwp_offloader_section_wpcom_cdn', 
-        'Optimasi Gambar / Convert ke WebP', 
-        'iwp_offloader_section_wpcom_cdn_callback', 
-        'iwp-offloader'    
+        'iwp_offloader_section_wpcom_cdn', // ID section baru
+        'Pengaturan WordPress.com Image CDN (i.wp.com)', // Judul section baru
+        'iwp_offloader_section_wpcom_cdn_callback', // Callback deskripsi section baru
+        'iwp-offloader'                  // Halaman tempat section ditampilkan
     );
 
     add_settings_field(
         'enable_wpcom_cdn',
-        'Aktifkan Optimasi Gambar (Convert ke WebP)',
+        'Aktifkan WordPress.com Image CDN',
         'iwp_offloader_toggle_wpcom_cdn_callback',
         'iwp-offloader',
         'iwp_offloader_section_wpcom_cdn'
@@ -175,7 +175,7 @@ add_action('admin_init', 'iwp_offloader_settings_init');
  */
 function iwp_offloader_section_wpcom_cdn_callback()
 {
-    echo '<p>Aktifkan opsi ini untuk optimasi gambar otomatis (convert ke format WebP) dan caching tambahan.</p>';
+    echo '<p>Aktifkan opsi ini untuk secara otomatis mengarahkan semua URL gambar ke WordPress.com Image CDN (i.wp.com) untuk optimasi dan caching tambahan.</p>';
 }
 
 /**
@@ -186,8 +186,8 @@ function iwp_offloader_toggle_wpcom_cdn_callback()
     $options = get_option('iwp_offloader_settings');
     $checked = isset($options['enable_wpcom_cdn']) && $options['enable_wpcom_cdn'] === 'yes' ? 'checked' : '';
     echo '<input type="checkbox" id="enable_wpcom_cdn" name="iwp_offloader_settings[enable_wpcom_cdn]" value="yes" ' . $checked . '>';
-    echo '<label for="enable_wpcom_cdn">Centang untuk mengaktifkan optimasi gambar.</label>';
-    // echo '<p class="description">Ini akan memproses semua URL gambar agar dilayani melalui i.wp.com. Fitur ini bekerja baik bersama offloader R2.</p>';
+    echo '<label for="enable_wpcom_cdn">Centang untuk mengaktifkan penggunaan WordPress.com Image CDN.</label>';
+    echo '<p class="description">Ini akan memproses semua URL gambar agar dilayani melalui i.wp.com. Fitur ini bekerja baik bersama offloader R2.</p>';
 }
 
 /**
