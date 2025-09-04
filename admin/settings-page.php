@@ -130,8 +130,8 @@ function iwp_offloader_settings_init()
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_upload_path_prefix',
-            'placeholder' => 'Contoh: wp-media (kosongkan jika tidak perlu)',
-            'description' => 'Opsional. Jalur folder di dalam bucket R2 tempat file akan disimpan. Jangan gunakan slash di awal atau akhir.'
+            'placeholder' => 'Contoh: media',
+            'description' => 'Opsional: Tentukan folder prefix di dalam bucket R2 untuk media.'
         )
     );
 
@@ -143,122 +143,226 @@ function iwp_offloader_settings_init()
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_object_acl',
-            'options'     => array(
-                'private'       => 'Private',
-                'public-read'   => 'Public Read',
-            ),
-            'description' => 'Kontrol akses untuk objek yang diunggah. Pilih "Public Read" jika Anda ingin file dapat diakses publik.'
+            'options'     => array('private' => 'Private', 'public-read' => 'Public Read'),
+            'description' => 'Izin akses untuk objek yang diunggah. Pastikan bucket Anda mendukung "public-read" jika ingin menggunakannya.'
         )
     );
 
-    // --- BAGIAN BARU UNTUK OPSI WPCOM CDN ---
     add_settings_section(
-        'iwp_offloader_section_wpcom_cdn', // ID section baru
-        'Pengaturan WordPress.com Image CDN (i.wp.com)', // Judul section baru
-        'iwp_offloader_section_wpcom_cdn_callback', // Callback deskripsi section baru
-        'iwp-offloader'                  // Halaman tempat section ditampilkan
+        'iwp_offloader_section_wpcom_cdn',
+        'Integrasi WP.com CDN',
+        'iwp_offloader_section_wpcom_cdn_callback',
+        'iwp-offloader'
     );
 
     add_settings_field(
         'enable_wpcom_cdn',
-        'Aktifkan WordPress.com Image CDN',
+        'Aktifkan WP.com CDN',
         'iwp_offloader_toggle_wpcom_cdn_callback',
         'iwp-offloader',
         'iwp_offloader_section_wpcom_cdn'
     );
-    // --- AKHIR BAGIAN BARU ---
+
+    // --- Bagian baru untuk fitur migrasi media ---
+    add_settings_section(
+        'iwp_offloader_section_migration', // ID section
+        'Migrasi Media',                // Judul section
+        'iwp_offloader_section_migration_callback', // Callback
+        'iwp-offloader'                  // Halaman
+    );
+
+    add_settings_field(
+        'migrate_to_r2_button',
+        'Migrasi ke R2',
+        'iwp_offloader_migrate_to_r2_button_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_migration'
+    );
+
+    add_settings_field(
+        'migrate_from_r2_button',
+        'Migrasi dari R2',
+        'iwp_offloader_migrate_from_r2_button_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_migration'
+    );
 }
 add_action('admin_init', 'iwp_offloader_settings_init');
 
-/**
- * Callback untuk deskripsi section WordPress.com CDN
- */
-function iwp_offloader_section_wpcom_cdn_callback()
-{
-    echo '<p>Aktifkan opsi ini untuk secara otomatis mengarahkan semua URL gambar ke WordPress.com Image CDN (i.wp.com) untuk optimasi dan caching tambahan.</p>';
-}
 
 /**
- * Callback untuk toggle WordPress.com CDN
- */
-function iwp_offloader_toggle_wpcom_cdn_callback()
-{
-    $options = get_option('iwp_offloader_settings');
-    $checked = isset($options['enable_wpcom_cdn']) && $options['enable_wpcom_cdn'] === 'yes' ? 'checked' : '';
-    echo '<input type="checkbox" id="enable_wpcom_cdn" name="iwp_offloader_settings[enable_wpcom_cdn]" value="yes" ' . $checked . '>';
-    echo '<label for="enable_wpcom_cdn">Centang untuk mengaktifkan penggunaan WordPress.com Image CDN.</label>';
-    echo '<p class="description">Ini akan memproses semua URL gambar agar dilayani melalui i.wp.com. Fitur ini bekerja baik bersama offloader R2.</p>';
-}
-
-/**
- * Callback untuk deskripsi section R2
- */
-function iwp_offloader_section_general_callback()
-{
-    echo '<p>Masukkan detail koneksi Cloudflare R2 Anda di bawah ini. Pastikan Anda telah mengatur Access Key dan Secret Key yang benar.</p>';
-}
-
-/**
- * Callback untuk input teks
- */
-function iwp_offloader_text_input_callback($args)
-{
-    $options = get_option('iwp_offloader_settings');
-    $value   = isset($options[$args['name']]) ? sanitize_text_field($options[$args['name']]) : '';
-    echo '<input type="text" id="' . esc_attr($args['name']) . '" name="iwp_offloader_settings[' . esc_attr($args['name']) . ']" value="' . esc_attr($value) . '" class="regular-text" placeholder="' . esc_attr($args['placeholder']) . '">';
-    if (isset($args['description'])) {
-        echo '<p class="description">' . esc_html($args['description']) . '</p>';
-    }
-}
-
-/**
- * Callback untuk select box
- */
-function iwp_offloader_select_callback($args)
-{
-    $options = get_option('iwp_offloader_settings');
-    $value   = isset($options[$args['name']]) ? sanitize_text_field($options[$args['name']]) : '';
-    echo '<select id="' . esc_attr($args['name']) . '" name="iwp_offloader_settings[' . esc_attr($args['name']) . ']">';
-    foreach ($args['options'] as $key => $label) {
-        echo '<option value="' . esc_attr($key) . '"' . selected($value, $key, false) . '>' . esc_html($label) . '</option>';
-    }
-    echo '</select>';
-    if (isset($args['description'])) {
-        echo '<p class="description">' . esc_html($args['description']) . '</p>';
-    }
-}
-
-/**
- * Callback untuk toggle upload
- */
-function iwp_offloader_toggle_upload_callback()
-{
-    $options = get_option('iwp_offloader_settings');
-    $checked = isset($options['upload_to_r2']) && $options['upload_to_r2'] === 'yes' ? 'checked' : '';
-    echo '<input type="checkbox" id="upload_to_r2" name="iwp_offloader_settings[upload_to_r2]" value="yes" ' . $checked . '>';
-    echo '<label for="upload_to_r2">Centang untuk mengaktifkan upload media ke Cloudflare R2.</label>';
-    echo '<p class="description">Jika diaktifkan, semua unggahan media baru akan disimpan ke Cloudflare R2.</p>';
-}
-
-/**
- * Fungsi untuk menampilkan halaman pengaturan
+ * Callback untuk halaman pengaturan plugin.
  */
 function iwp_offloader_settings_page_callback()
 {
 ?>
     <div class="wrap">
-        <h1>IWP - IWakPeyek Offloader Settings</h1>
-        <form method="post" action="options.php">
+        <h2><?php echo esc_html(get_admin_page_title()); ?></h2>
+        <?php settings_errors(); ?>
+        <form action="options.php" method="post">
             <?php
             settings_fields('iwp_offloader_group');
             do_settings_sections('iwp-offloader');
+            submit_button('Simpan Pengaturan');
             ?>
-            <p class="submit">
-                <?php submit_button('Save Changes', 'primary', 'submit', false); ?>
-                <button type="button" class="button button-secondary" id="iwp-offloader-test-connection">Test Connection</button>
-            </p>
-            <div id="iwp-offloader-test-result"></div>
         </form>
+        <hr>
+        <h3>Tes Koneksi</h3>
+        <p>Gunakan tombol ini untuk menguji apakah kredensial R2 Anda valid.</p>
+        <button id="iwp-offloader-test-connection" class="button button-secondary">Uji Koneksi</button>
+        <div id="iwp-offloader-test-result"></div>
     </div>
+<?php
+}
+
+/**
+ * Callback untuk section pengaturan umum.
+ */
+function iwp_offloader_section_general_callback()
+{
+    echo '<p>Masukkan detail koneksi Cloudflare R2 Anda.</p>';
+}
+
+/**
+ * Callback untuk section WP.com CDN.
+ */
+function iwp_offloader_section_wpcom_cdn_callback()
+{
+    echo '<p>Gunakan fitur ini untuk mengaktifkan WP.com CDN untuk media Anda yang diunggah ke R2.</p>';
+}
+
+/**
+ * Callback untuk input teks pengaturan.
+ * @param array $args Argumen field.
+ */
+function iwp_offloader_text_input_callback($args)
+{
+    $options = get_option('iwp_offloader_settings');
+    $name = isset($args['name']) ? $args['name'] : '';
+    $placeholder = isset($args['placeholder']) ? $args['placeholder'] : '';
+    $description = isset($args['description']) ? $args['description'] : '';
+    $value = isset($options[$name]) ? esc_attr($options[$name]) : '';
+?>
+    <input type="text" name="iwp_offloader_settings[<?php echo esc_attr($name); ?>]" value="<?php echo $value; ?>" placeholder="<?php echo esc_attr($placeholder); ?>" style="width: 100%; max-width: 500px;">
+    <?php
+    if (!empty($description)) {
+        echo '<p class="description">' . esc_html($description) . '</p>';
+    }
+}
+
+/**
+ * Callback untuk toggle switch pengaturan.
+ * @param array $args Argumen field.
+ */
+function iwp_offloader_toggle_upload_callback($args)
+{
+    $options = get_option('iwp_offloader_settings');
+    $checked = isset($options['upload_to_r2']) && $options['upload_to_r2'] === 'yes' ? 'checked' : '';
+    ?>
+    <label class="switch">
+        <input type="checkbox" name="iwp_offloader_settings[upload_to_r2]" value="yes" <?php echo $checked; ?>>
+        <span class="slider round"></span>
+    </label>
+    <p class="description">Aktifkan ini untuk mengunggah media baru ke Cloudflare R2.</p>
+<?php
+}
+
+/**
+ * Callback untuk toggle switch WP.com CDN.
+ */
+function iwp_offloader_toggle_wpcom_cdn_callback()
+{
+    $options = get_option('iwp_offloader_settings');
+    $checked = isset($options['enable_wpcom_cdn']) && $options['enable_wpcom_cdn'] === 'yes' ? 'checked' : '';
+?>
+    <label class="switch">
+        <input type="checkbox" name="iwp_offloader_settings[enable_wpcom_cdn]" value="yes" <?php echo $checked; ?>>
+        <span class="slider round"></span>
+    </label>
+    <p class="description">Mengaktifkan CDN WordPress.com untuk media yang di-offload. <strong>CATATAN:</strong> Ini bisa menyebabkan masalah jika Anda menggunakan offloading untuk file non-gambar (video, dokumen, dll.).</p>
+<?php
+}
+
+/**
+ * Callback untuk select input.
+ * @param array $args Argumen field.
+ */
+function iwp_offloader_select_callback($args)
+{
+    $options = get_option('iwp_offloader_settings');
+    $name = isset($args['name']) ? $args['name'] : '';
+    $field_options = isset($args['options']) ? $args['options'] : array();
+    $description = isset($args['description']) ? $args['description'] : '';
+    $selected_value = isset($options[$name]) ? $options[$name] : '';
+?>
+    <select name="iwp_offloader_settings[<?php echo esc_attr($name); ?>]">
+        <?php foreach ($field_options as $value => $label) : ?>
+            <option value="<?php echo esc_attr($value); ?>" <?php selected($selected_value, $value); ?>>
+                <?php echo esc_html($label); ?>
+            </option>
+        <?php endforeach; ?>
+    </select>
+    <?php
+    if (!empty($description)) {
+        echo '<p class="description">' . esc_html($description) . '</p>';
+    }
+}
+
+
+/**
+ * Callback untuk section migrasi media.
+ */
+function iwp_offloader_section_migration_callback()
+{
+    echo '<p>Gunakan fitur di bawah ini untuk memindahkan semua media dari direktori lokal ke Cloudflare R2, atau sebaliknya.</p>';
+}
+
+/**
+ * Callback untuk menampilkan tombol "Migrasi ke R2".
+ */
+function iwp_offloader_migrate_to_r2_button_callback()
+{
+    ?>
+    <p class="description">Ini akan mencari semua file di `wp-content/uploads/` yang terdaftar di media library, dan mengunggahnya ke R2 jika belum ada.</p>
+
+    <label for="iwp-offloader-migration-to-r2-action-copy">
+        <input type="radio" id="iwp-offloader-migration-to-r2-action-copy" name="iwp-offloader-migration-to-r2-action" value="copy" checked>
+        Salin dan biarkan file asal
+    </label><br>
+
+    <label for="iwp-offloader-migration-to-r2-action-move">
+        <input type="radio" id="iwp-offloader-migration-to-r2-action-move" name="iwp-offloader-migration-to-r2-action" value="move">
+        Salin dan hapus file asal
+    </label>
+
+    <button id="iwp-offloader-migrate-to-r2" class="button button-primary" style="margin-top: 10px;">
+        Mulai Migrasi ke R2
+    </button>
+    <div id="iwp-offloader-migration-to-r2-result" class="iwp-offloader-migration-status"></div>
+<?php
+}
+
+/**
+ * Callback untuk menampilkan tombol "Migrasi dari R2".
+ */
+function iwp_offloader_migrate_from_r2_button_callback()
+{
+?>
+    <p class="description">Ini akan menyalin semua file dari Cloudflare R2 ke `wp-content/uploads/` berdasarkan data di media library.</p>
+
+    <label for="iwp-offloader-migration-from-r2-action-copy">
+        <input type="radio" id="iwp-offloader-migration-from-r2-action-copy" name="iwp-offloader-migration-from-r2-action" value="copy" checked>
+        Salin dan biarkan file asal
+    </label><br>
+
+    <label for="iwp-offloader-migration-from-r2-action-move">
+        <input type="radio" id="iwp-offloader-migration-from-r2-action-move" name="iwp-offloader-migration-from-r2-action" value="move">
+        Salin dan hapus file asal (dari R2)
+    </label>
+
+    <button id="iwp-offloader-migrate-from-r2" class="button button-secondary" style="margin-top: 10px; background-color: #e0e0e0;">
+        Mulai Salin dari R2
+    </button>
+    <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
 }
