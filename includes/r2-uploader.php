@@ -166,8 +166,11 @@ function iwp_offloader_replace_url_filter($url)
         return $url;
     }
 
-    // Mengganti URL menggunakan fungsi pembantu
-    return iwp_offloader_get_r2_url($url);
+    // Mengganti URL lokal dengan URL R2 terlebih dahulu
+    $r2_url = iwp_offloader_get_r2_url($url);
+
+    // Sekarang, terapkan CDN handler jika diaktifkan
+    return iwp_offloader_cdn_handler($r2_url);
 }
 add_filter('wp_get_attachment_url', 'iwp_offloader_replace_url_filter', 99);
 add_filter('wp_get_attachment_thumb_url', 'iwp_offloader_replace_url_filter', 99);

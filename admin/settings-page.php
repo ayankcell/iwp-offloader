@@ -5,7 +5,7 @@ if (! defined('ABSPATH')) {
 }
 
 /**
- * Menambahkan menu pengaturan ke dashboard WordPress
+ * Menambahkan menu pengaturan ke dashboard WordPress.
  */
 function iwp_offloader_add_admin_menu()
 {
@@ -20,7 +20,7 @@ function iwp_offloader_add_admin_menu()
 add_action('admin_menu', 'iwp_offloader_add_admin_menu');
 
 /**
- * Mendaftarkan pengaturan plugin
+ * Mendaftarkan pengaturan plugin.
  */
 function iwp_offloader_settings_init()
 {
@@ -156,18 +156,11 @@ function iwp_offloader_settings_init()
         'iwp-offloader'
     );
 
+    // Ini adalah field baru yang menggantikan dua field checkbox sebelumnya
     add_settings_field(
-        'enable_wpcom_cdn',
-        'Aktifkan WP.com CDN',
-        'iwp_offloader_toggle_wpcom_cdn_callback',
-        'iwp-offloader',
-        'iwp_offloader_section_cdn'
-    );
-
-    add_settings_field(
-        'enable_wsrv_nl_cdn',
-        'Aktifkan wsrv.nl CDN',
-        'iwp_offloader_toggle_wsrv_nl_cdn_callback',
+        'cdn_option',
+        'Pilihan CDN',
+        'iwp_offloader_cdn_option_callback',
         'iwp-offloader',
         'iwp_offloader_section_cdn'
     );
@@ -218,7 +211,6 @@ function iwp_offloader_settings_init()
 }
 add_action('admin_init', 'iwp_offloader_settings_init');
 
-
 /**
  * Callback untuk halaman pengaturan plugin.
  */
@@ -257,7 +249,8 @@ function iwp_offloader_section_general_callback()
  */
 function iwp_offloader_section_cdn_callback()
 {
-    echo '<p>Pilih CDN untuk mengoptimalkan gambar Anda. Jangan aktifkan keduanya secara bersamaan. Jika keduanya diaktifkan, **wsrv.nl** akan diutamakan.</p>';
+    // Deskripsi ini sekarang lebih ringkas karena radio button mencegah pilihan ganda.
+    echo '<p>Pilih satu layanan CDN untuk mengoptimalkan gambar Anda.</p>';
 }
 
 /**
@@ -297,38 +290,6 @@ function iwp_offloader_toggle_upload_callback($args)
 }
 
 /**
- * Callback untuk toggle switch WP.com CDN.
- */
-function iwp_offloader_toggle_wpcom_cdn_callback()
-{
-    $options = get_option('iwp_offloader_settings');
-    $checked = isset($options['enable_wpcom_cdn']) && $options['enable_wpcom_cdn'] === 'yes' ? 'checked' : '';
-?>
-    <label class="switch">
-        <input type="checkbox" name="iwp_offloader_settings[enable_wpcom_cdn]" value="yes" <?php echo $checked; ?>>
-        <span class="slider round"></span>
-    </label>
-    <p class="description">Mengaktifkan CDN WordPress.com untuk media yang di-offload. <strong>CATATAN:</strong> Ini bisa menyebabkan masalah jika Anda menggunakan offloading untuk file non-gambar (video, dokumen, dll.).</p>
-<?php
-}
-
-/**
- * Callback untuk toggle switch wsrv.nl CDN.
- */
-function iwp_offloader_toggle_wsrv_nl_cdn_callback()
-{
-    $options = get_option('iwp_offloader_settings');
-    $checked = isset($options['enable_wsrv_nl_cdn']) && $options['enable_wsrv_nl_cdn'] === 'yes' ? 'checked' : '';
-?>
-    <label class="switch">
-        <input type="checkbox" name="iwp_offloader_settings[enable_wsrv_nl_cdn]" value="yes" <?php echo $checked; ?>>
-        <span class="slider round"></span>
-    </label>
-    <p class="description">Mengaktifkan pengoptimalan gambar melalui wsrv.nl untuk media yang di-offload.</p>
-<?php
-}
-
-/**
  * Callback untuk select input.
  * @param array $args Argumen field.
  */
@@ -353,6 +314,32 @@ function iwp_offloader_select_callback($args)
     }
 }
 
+/**
+ * Callback untuk pilihan radio button CDN.
+ */
+function iwp_offloader_cdn_option_callback()
+{
+    $options = get_option('iwp_offloader_settings');
+    $cdn_option = isset($options['cdn_option']) ? $options['cdn_option'] : 'none';
+    ?>
+    <fieldset>
+        <legend class="screen-reader-text"><span>Pilihan CDN</span></legend>
+        <label>
+            <input type="radio" name="iwp_offloader_settings[cdn_option]" value="none" <?php checked('none', $cdn_option); ?>>
+            Tidak menggunakan CDN
+        </label><br>
+        <label>
+            <input type="radio" name="iwp_offloader_settings[cdn_option]" value="wsrv_nl" <?php checked('wsrv_nl', $cdn_option); ?>>
+            wsrv.nl (Gratis, optimasi WebP)
+        </label><br>
+        <label>
+            <input type="radio" name="iwp_offloader_settings[cdn_option]" value="wpcom" <?php checked('wpcom', $cdn_option); ?>>
+            WP.com CDN (Gratis, optimasi WebP)
+        </label>
+    </fieldset>
+    <p class="description">Pilih salah satu layanan CDN untuk mengoptimalkan gambar Anda.</p>
+<?php
+}
 
 /**
  * Callback untuk section migrasi media.
@@ -367,7 +354,7 @@ function iwp_offloader_section_migration_callback()
  */
 function iwp_offloader_migrate_to_r2_button_callback()
 {
-    ?>
+?>
     <p class="description">Ini akan mencari semua file di `wp-content/uploads/` yang terdaftar di media library, dan mengunggahnya ke R2 jika belum ada.</p>
 
     <label for="iwp-offloader-migration-to-r2-action-copy">
