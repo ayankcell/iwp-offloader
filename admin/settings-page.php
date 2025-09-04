@@ -148,10 +148,11 @@ function iwp_offloader_settings_init()
         )
     );
 
+    // Bagian untuk integrasi CDN
     add_settings_section(
-        'iwp_offloader_section_wpcom_cdn',
-        'Integrasi WP.com CDN',
-        'iwp_offloader_section_wpcom_cdn_callback',
+        'iwp_offloader_section_cdn',
+        'Pengaturan CDN',
+        'iwp_offloader_section_cdn_callback',
         'iwp-offloader'
     );
 
@@ -160,7 +161,35 @@ function iwp_offloader_settings_init()
         'Aktifkan WP.com CDN',
         'iwp_offloader_toggle_wpcom_cdn_callback',
         'iwp-offloader',
-        'iwp_offloader_section_wpcom_cdn'
+        'iwp_offloader_section_cdn'
+    );
+
+    add_settings_field(
+        'enable_wsrv_nl_cdn',
+        'Aktifkan wsrv.nl CDN',
+        'iwp_offloader_toggle_wsrv_nl_cdn_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_cdn'
+    );
+
+    add_settings_field(
+        'wsrv_nl_crop_position',
+        'Posisi Crop Default',
+        'iwp_offloader_select_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_cdn',
+        array(
+            'name'        => 'wsrv_nl_crop_position',
+            'options'     => array(
+                'center' => 'Tengah (Default)',
+                'top'    => 'Atas',
+                'bottom' => 'Bawah',
+                'left'   => 'Kiri',
+                'right'  => 'Kanan',
+                'auto'   => 'Otomatis'
+            ),
+            'description' => 'Tentukan posisi crop default untuk semua gambar.'
+        )
     );
 
     // --- Bagian baru untuk fitur migrasi media ---
@@ -224,11 +253,11 @@ function iwp_offloader_section_general_callback()
 }
 
 /**
- * Callback untuk section WP.com CDN.
+ * Callback untuk section CDN.
  */
-function iwp_offloader_section_wpcom_cdn_callback()
+function iwp_offloader_section_cdn_callback()
 {
-    echo '<p>Gunakan fitur ini untuk mengaktifkan WP.com CDN untuk media Anda yang diunggah ke R2.</p>';
+    echo '<p>Pilih CDN untuk mengoptimalkan gambar Anda. Jangan aktifkan keduanya secara bersamaan. Jika keduanya diaktifkan, **wsrv.nl** akan diutamakan.</p>';
 }
 
 /**
@@ -280,6 +309,22 @@ function iwp_offloader_toggle_wpcom_cdn_callback()
         <span class="slider round"></span>
     </label>
     <p class="description">Mengaktifkan CDN WordPress.com untuk media yang di-offload. <strong>CATATAN:</strong> Ini bisa menyebabkan masalah jika Anda menggunakan offloading untuk file non-gambar (video, dokumen, dll.).</p>
+<?php
+}
+
+/**
+ * Callback untuk toggle switch wsrv.nl CDN.
+ */
+function iwp_offloader_toggle_wsrv_nl_cdn_callback()
+{
+    $options = get_option('iwp_offloader_settings');
+    $checked = isset($options['enable_wsrv_nl_cdn']) && $options['enable_wsrv_nl_cdn'] === 'yes' ? 'checked' : '';
+?>
+    <label class="switch">
+        <input type="checkbox" name="iwp_offloader_settings[enable_wsrv_nl_cdn]" value="yes" <?php echo $checked; ?>>
+        <span class="slider round"></span>
+    </label>
+    <p class="description">Mengaktifkan pengoptimalan gambar melalui wsrv.nl untuk media yang di-offload.</p>
 <?php
 }
 
@@ -365,4 +410,84 @@ function iwp_offloader_migrate_from_r2_button_callback()
     </button>
     <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
+}
+
+/**
+ * Mendaftarkan semua hook AJAX.
+ */
+function iwp_offloader_register_ajax_hooks()
+{
+    add_action('wp_ajax_iwp_offloader_test_connection', 'iwp_offloader_ajax_test_connection');
+    add_action('wp_ajax_iwp_offloader_migrate_to_r2', 'iwp_offloader_migrate_to_r2_callback');
+    add_action('wp_ajax_iwp_offloader_migrate_from_r2', 'iwp_offloader_migrate_from_r2_callback');
+}
+add_action('init', 'iwp_offloader_register_ajax_hooks');
+
+
+/**
+ * Handler AJAX untuk tes koneksi R2
+ */
+function iwp_offloader_ajax_test_connection()
+{
+    // Pastikan nonce valid untuk keamanan
+    check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
+
+    // Pastikan AWS SDK dimuat
+    if (! class_exists('Aws\S3\S3Client')) {
+        wp_send_json_error(array('message' => 'AWS SDK tidak ditemukan. Pastikan sudah terinstal dengan Composer.'));
+    }
+
+    $posted_settings = isset($_POST['settings']) ? wp_parse_args($_POST['settings']) : array();
+    $options = array_merge(get_option('iwp_offloader_settings', array()), $posted_settings);
+
+    // Panggil fungsi tes koneksi
+    $result = iwp_offloader_test_r2_connection($options);
+
+    wp_send_json($result);
+}
+
+/**
+ * Handler AJAX untuk migrasi ke R2
+ */
+function iwp_offloader_migrate_to_r2_callback()
+{
+    // Pastikan pengguna memiliki izin dan nonce valid
+    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+    }
+
+    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+
+    // Panggil fungsi utama migrasi
+    $result = iwp_offloader_migrate_to_r2_logic($migration_action);
+
+    // Kirimkan hasil dalam format JSON
+    if ($result['success']) {
+        wp_send_json_success(array('message' => $result['message']));
+    } else {
+        wp_send_json_error(array('message' => $result['message']));
+    }
+}
+
+/**
+ * Handler AJAX untuk migrasi dari R2
+ */
+function iwp_offloader_migrate_from_r2_callback()
+{
+    // Pastikan pengguna memiliki izin dan nonce valid
+    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+    }
+
+    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+
+    // Panggil fungsi utama migrasi (placeholder)
+    $result = iwp_offloader_migrate_from_r2_logic($migration_action);
+
+    // Kirimkan hasil dalam format JSON
+    if ($result['success']) {
+        wp_send_json_success(array('message' => $result['message']));
+    } else {
+        wp_send_json_error(array('message' => $result['message']));
+    }
 }

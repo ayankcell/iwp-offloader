@@ -1,606 +1,283 @@
 <?php
 // Pastikan file tidak diakses secara langsung
-if (! defined('ABSPATH')) {
+if (!defined('ABSPATH')) {
     exit;
 }
 
-// Periksa apakah AWS SDK sudah dimuat oleh Composer.
-// Jika tidak, kemungkinan besar plugin tidak akan berfungsi.
-if (! class_exists('Aws\S3\S3Client')) {
-    // Plugin utama (iwakpeyeko_offloader.php) sudah menampilkan notice,
-    // jadi di sini kita hanya memastikan tidak ada eksekusi lebih lanjut.
-    return;
+// Memuat AWS SDK secara manual jika diperlukan
+if (!class_exists('Aws\S3\S3Client') && file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
+    require_once IWP_OFFLOADER_PATH . 'vendor/autoload.php';
 }
 
 use Aws\S3\S3Client;
-use Aws\Exception\AwsException;
+use Aws\S3\Exception\S3Exception;
 
 /**
- * Mengunggah file ke Cloudflare R2
+ * Fungsi untuk menguji koneksi Cloudflare R2.
  *
- * @param array $file Informasi file yang diunggah.
- * @return array Modifikasi informasi file jika berhasil diunggah.
+ * @param array $options Pengaturan koneksi R2.
+ * @return array Hasil tes.
  */
-function iwp_offloader_upload_to_r2($file)
+function iwp_offloader_test_r2_connection($options)
 {
-    // Dapatkan pengaturan R2 dari database
-    $options = get_option('iwp_offloader_settings');
-
-    // Periksa apakah fitur upload ke R2 diaktifkan
-    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes') {
-        return $file; // Kembali ke proses upload WordPress normal jika tidak diaktifkan
-    }
-
-    // Validasi pengaturan R2
-    $required_settings = array('r2_endpoint', 'r2_bucket', 'r2_access_key', 'r2_secret_key', 'r2_bucket_url');
+    $required_settings = ['r2_endpoint', 'r2_bucket', 'r2_access_key', 'r2_secret_key'];
     foreach ($required_settings as $setting) {
         if (empty($options[$setting])) {
-            add_filter('wp_handle_upload_error', function ($error) use ($setting) {
-                return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Pengaturan '$setting' tidak lengkap. Unggahan ke R2 dinonaktifkan.";
-            });
-            return $file; // Kembali ke proses normal atau tampilkan error jika pengaturan tidak lengkap
+            return ['success' => false, 'message' => 'Silakan lengkapi semua kredensial R2.'];
         }
     }
 
-    // Persiapkan kredensial dan konfigurasi S3Client
-    $s3_client_args = array(
+    $s3_client_args = [
         'version'     => 'latest',
         'region'      => sanitize_text_field($options['r2_region']),
         'endpoint'    => sanitize_url($options['r2_endpoint']),
-        'credentials' => array(
+        'credentials' => [
             'key'    => sanitize_text_field($options['r2_access_key']),
             'secret' => sanitize_text_field($options['r2_secret_key']),
-        ),
-        'http'        => [
-            'verify' => false // Set ke true di produksi jika ada masalah SSL. Untuk R2, false mungkin diperlukan untuk beberapa konfigurasi.
-        ]
-    );
+        ],
+    ];
 
-    // Inisialisasi S3Client
     try {
         $s3Client = new S3Client($s3_client_args);
-    } catch (AwsException $e) {
-        error_log('IWP Offloader S3Client Error: ' . $e->getMessage());
-        add_filter('wp_handle_upload_error', function ($error) use ($e) {
-            return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Gagal menginisialisasi S3 Client: " . $e->getMessage();
-        });
-        return $file;
+        $result = $s3Client->listObjectsV2(['Bucket' => sanitize_text_field($options['r2_bucket']), 'MaxKeys' => 1]);
+        return ['success' => true, 'message' => 'Koneksi ke R2 berhasil! 🎉'];
+    } catch (\Aws\Exception\AwsException $e) {
+        return ['success' => false, 'message' => 'Koneksi ke R2 gagal: ' . $e->getAwsErrorMessage()];
+    } catch (\Exception $e) {
+        return ['success' => false, 'message' => 'Terjadi kesalahan: ' . $e->getMessage()];
     }
-
-    // Dapatkan jalur relatif dari base upload directory WordPress
-    $uploads_dir = wp_get_upload_dir();
-    $relative_path = str_replace($uploads_dir['basedir'], '', $file['file']);
-    // Hapus slash di awal jika ada
-    $relative_path = ltrim($relative_path, '/');
-
-    // Tentukan path objek di R2
-    $object_path = $relative_path;
-
-    // TAMBAHAN: Tambahkan prefix folder R2 jika diatur
-    if (!empty($options['r2_upload_path_prefix'])) {
-        $prefix = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/');
-        if (!empty($prefix)) {
-            $object_path = $prefix . '/' . $object_path;
-        }
-    }
-
-    // Tentukan ACL
-    $object_acl = sanitize_text_field($options['r2_object_acl']);
-
-    // Parameter untuk upload
-    $upload_params = array(
-        'Bucket'     => sanitize_text_field($options['r2_bucket']),
-        'Key'        => $object_path, // Gunakan $object_path yang sudah ditambahkan prefix
-        'SourceFile' => $file['file'], // Lokasi file sementara di server
-        'ACL'        => $object_acl,
-        'ContentType' => $file['type'],
-    );
-
-    try {
-        // Unggah file
-        $result = $s3Client->putObject($upload_params);
-
-        // Jika berhasil diunggah, hapus file lokal dan ubah URL
-        if (isset($result['ObjectURL'])) {
-            // Tambahkan meta data untuk menandai bahwa file sudah di-offload
-            $attachment_id = iwp_offloader_get_attachment_id_from_url($file['url']);
-            if ($attachment_id) {
-                update_post_meta($attachment_id, '_iwp_offloaded', 'yes');
-            }
-
-            // Hapus file lokal setelah diunggah ke R2
-            unlink($file['file']);
-
-            // Ganti URL file di data WordPress dengan URL R2
-            // Pastikan URL bucket berakhir dengan slash, agar penggabungan path benar
-            $r2_base_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
-            $file['url'] = $r2_base_url . $object_path; // Gunakan $object_path yang sudah ada prefix-nya
-
-            error_log('File uploaded to R2: ' . $file['url']);
-        }
-    } catch (AwsException $e) {
-        // Log error untuk debugging
-        error_log('IWP Offloader Upload Error: ' . $e->getMessage());
-        add_filter('wp_handle_upload_error', function ($error) use ($e) {
-            return $error . "<br><strong>IWP - IWakPeyek Offloader Error:</strong> Gagal mengunggah file ke R2: " . $e->getMessage();
-        });
-        // Jika gagal, biarkan WordPress menyimpan file secara lokal
-    }
-
-    return $file;
 }
 
-// Hook ke 'wp_handle_upload' untuk mencegat proses upload media
-// Prioritas tinggi (9) agar dijalankan sebelum filter lain mengubah path.
-add_filter('wp_handle_upload', 'iwp_offloader_upload_to_r2', 9);
+/**
+ * Mengunggah file ke Cloudflare R2.
+ *
+ * @param string $file_path Path file lokal.
+ * @param string $object_key Path di R2.
+ * @param array $options Pengaturan R2.
+ * @return bool True jika berhasil, False jika gagal.
+ */
+function iwp_offloader_upload_file($file_path, $object_key, $options)
+{
+    $s3_client_args = [
+        'version'     => 'latest',
+        'region'      => sanitize_text_field($options['r2_region']),
+        'endpoint'    => sanitize_url($options['r2_endpoint']),
+        'credentials' => [
+            'key'    => sanitize_text_field($options['r2_access_key']),
+            'secret' => sanitize_text_field($options['r2_secret_key']),
+        ],
+    ];
+
+    try {
+        $s3Client = new S3Client($s3_client_args);
+        $s3Client->putObject([
+            'Bucket'     => sanitize_text_field($options['r2_bucket']),
+            'Key'        => $object_key,
+            'SourceFile' => $file_path,
+            'ACL'        => sanitize_text_field($options['r2_object_acl']),
+        ]);
+        return true;
+    } catch (S3Exception $e) {
+        // Log error untuk debugging
+        error_log('IWP R2 Upload Error: ' . $e->getMessage());
+        return false;
+    }
+}
 
 /**
- * Fungsi pembantu untuk mendapatkan URL dasar R2 dengan prefix
+ * Menghitung key objek di R2, termasuk prefix folder.
+ *
+ * @param string $relative_path Path relatif file.
+ * @param string $prefix Prefix folder opsional.
+ * @return string Key objek yang diformat.
+ */
+function iwp_offloader_get_object_key($relative_path, $prefix = '')
+{
+    $prefix = trim($prefix, '/');
+    $relative_path = trim($relative_path, '/');
+
+    if (!empty($prefix)) {
+        return $prefix . '/' . $relative_path;
+    }
+
+    return $relative_path;
+}
+
+/**
+ * Mendapatkan URL dasar bucket R2 dengan prefix folder opsional.
+ *
  * @param array $options Pengaturan plugin.
- * @return string URL dasar R2 yang sudah memperhitungkan prefix.
+ * @return string URL dasar bucket R2.
  */
 function iwp_offloader_get_r2_prefixed_base_url($options)
 {
-    $r2_bucket_url = trailingslashit(sanitize_url($options['r2_bucket_url']));
-    $prefix_path = '';
-    if (!empty($options['r2_upload_path_prefix'])) {
-        $prefix_path = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/') . '/';
+    $base_url = isset($options['r2_bucket_url']) ? esc_url_raw($options['r2_bucket_url']) : '';
+    $prefix = isset($options['r2_upload_path_prefix']) ? trim(sanitize_text_field($options['r2_upload_path_prefix']), '/') : '';
+
+    if (empty($base_url)) {
+        return '';
     }
-    return $r2_bucket_url . $prefix_path;
+
+    $base_url = rtrim($base_url, '/');
+
+    if (!empty($prefix)) {
+        $base_url .= '/' . $prefix;
+    }
+
+    return $base_url;
 }
 
 /**
- * Filter untuk mengubah URL file yang sudah ada di database atau post content.
- * Ini penting agar gambar yang sudah diupload ke R2 bisa diakses dengan URL R2.
+ * Mengganti URL lokal dengan URL R2.
+ *
+ * @param string $url URL asli.
+ * @return string URL R2 yang dimodifikasi.
  */
-function iwp_offloader_replace_attachment_url($url, $post_id)
+function iwp_offloader_get_r2_url($url)
 {
     $options = get_option('iwp_offloader_settings');
-
-    // Hanya lakukan penggantian jika offload diaktifkan dan bucket URL ada
-    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
-        return $url;
-    }
-
+    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
     $uploads_dir = wp_get_upload_dir();
-    $base_upload_url = trailingslashit($uploads_dir['baseurl']); // URL dasar unggahan WordPress
+    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
 
-    // Periksa apakah URL saat ini dimulai dengan URL unggahan lokal
     if (strpos($url, $base_upload_url) === 0) {
         $relative_path = str_replace($base_upload_url, '', $url);
-        // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
-        $new_url = iwp_offloader_get_r2_prefixed_base_url($options) . $relative_path;
-        return $new_url;
+        return $r2_prefixed_base_url . '/' . $relative_path;
     }
 
     return $url;
 }
-add_filter('wp_get_attachment_url', 'iwp_offloader_replace_attachment_url', 10, 2);
-add_filter('wp_calculate_image_srcset', 'iwp_offloader_replace_attachment_url_srcset', 10, 5); // Untuk srcset
+
+
+// --- Bagian Penggantian URL (Filter) ---
 
 /**
- * Filter untuk memastikan URL di srcset juga mengarah ke R2
- */
-function iwp_offloader_replace_attachment_url_srcset($sources, $size_array, $image_src, $image_meta, $attachment_id)
-{
-    $options = get_option('iwp_offloader_settings');
-
-    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
-        return $sources;
-    }
-
-    $uploads_dir = wp_get_upload_dir();
-    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
-    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
-
-    foreach ($sources as $key => $source) {
-        if (strpos($source['url'], $base_upload_url) === 0) {
-            $relative_path = str_replace($base_upload_url, '', $source['url']);
-            $sources[$key]['url'] = $r2_prefixed_base_url . $relative_path;
-        }
-    }
-
-    return $sources;
-}
-
-
-/**
- * Filter untuk memastikan URL gambar di konten post juga mengarah ke R2
- */
-function iwp_offloader_replace_content_urls($content)
-{
-    $options = get_option('iwp_offloader_settings');
-
-    // Hanya lakukan penggantian jika offload diaktifkan dan bucket URL ada
-    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
-        return $content;
-    }
-
-    $uploads_dir = wp_get_upload_dir();
-    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    // MENGUBAH: Gunakan fungsi pembantu untuk mendapatkan URL R2 dengan prefix
-    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
-
-    // Gunakan regex untuk mengganti URL gambar dalam konten
-    // Ini mencakup berbagai tag HTML seperti <img>, <source>, dll.
-    // Regex ini mencari URL yang diawali dengan $base_upload_url
-    $pattern = '/(?<=[="\'(])' . preg_quote($base_upload_url, '/') . '([^\'"\)]+)(?=["\'\)])/';
-    $content = preg_replace($pattern, $r2_prefixed_base_url . '$1', $content);
-
-    return $content;
-}
-add_filter('the_content', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
-add_filter('widget_text', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
-add_filter('post_thumbnail_html', 'iwp_offloader_replace_content_urls', 10); // Menentukan prioritas secara eksplisit
-
-/**
- * Filter tambahan untuk mengganti URL gambar di atribut HTML gambar
- * Ini melengkapi wp_get_attachment_url untuk memastikan semua atribut URL gambar diubah.
- * Prioritas lebih rendah dari WP.com CDN
- * @param array $attr Array atribut gambar.
- * @return array Atribut gambar yang dimodifikasi.
- */
-function iwp_offloader_replace_image_attributes($attr)
-{
-    $options = get_option('iwp_offloader_settings');
-
-    if (! isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes' || empty($options['r2_bucket_url'])) {
-        return $attr;
-    }
-
-    $uploads_dir = wp_get_upload_dir();
-    $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
-
-    if (isset($attr['src']) && strpos($attr['src'], $base_upload_url) === 0) {
-        $relative_path = str_replace($base_upload_url, '', $attr['src']);
-        $attr['src'] = $r2_prefixed_base_url . $relative_path;
-    }
-
-    return $attr;
-}
-add_filter('wp_get_attachment_image_attributes', 'iwp_offloader_replace_image_attributes', 10); // Tambahkan filter ini
-
-/**
- * Fungsi untuk menguji koneksi ke Cloudflare R2.
- * Ini akan mencoba membuat S3Client dan mengambil daftar bucket.
+ * Filter utama untuk mengganti URL attachment di frontend.
  *
- * @param array $options Pengaturan plugin.
- * @return array Hasil tes (status dan pesan).
+ * @param string $url URL asli attachment.
+ * @return string URL yang dimodifikasi.
  */
-function iwp_offloader_test_r2_connection($options)
+function iwp_offloader_replace_url_filter($url)
 {
-    // Validasi pengaturan R2 minimum
-    $required_settings = array('r2_endpoint', 'r2_bucket', 'r2_access_key', 'r2_secret_key');
-    foreach ($required_settings as $setting) {
-        if (empty($options[$setting])) {
-            return array(
-                'status'  => 'error',
-                'message' => "Pengaturan '$setting' tidak lengkap. Silakan isi semua bidang yang diperlukan."
-            );
-        }
+    $options = get_option('iwp_offloader_settings');
+    $upload_to_r2 = isset($options['upload_to_r2']) && $options['upload_to_r2'] === 'yes';
+
+    if (!$upload_to_r2 || empty($options['r2_bucket_url'])) {
+        return $url;
     }
 
-    $s3_client_args = array(
-        'version'     => 'latest',
-        'region'      => sanitize_text_field($options['r2_region']),
-        'endpoint'    => sanitize_url($options['r2_endpoint']),
-        'credentials' => array(
-            'key'    => sanitize_text_field($options['r2_access_key']),
-            'secret' => sanitize_text_field($options['r2_secret_key']),
-        ),
-        'http'        => [
-            'verify' => false // Set ke true di produksi jika ada masalah SSL
-        ]
-    );
+    // Mengganti URL menggunakan fungsi pembantu
+    return iwp_offloader_get_r2_url($url);
+}
+add_filter('wp_get_attachment_url', 'iwp_offloader_replace_url_filter', 99);
+add_filter('wp_get_attachment_thumb_url', 'iwp_offloader_replace_url_filter', 99);
 
-    try {
-        $s3Client = new S3Client($s3_client_args);
 
-        // Coba untuk mendapatkan daftar objek di bucket yang ditentukan
-        // Ini akan memverifikasi kredensial dan akses bucket.
-        $bucket_name = sanitize_text_field($options['r2_bucket']);
-        $s3Client->listObjectsV2([
-            'Bucket'  => $bucket_name,
-            'MaxKeys' => 1, // Kita hanya perlu tahu apakah kita bisa mengaksesnya
-        ]);
+// --- Bagian Migrasi ---
 
-        return array(
-            'status'  => 'success',
-            'message' => 'Koneksi ke Cloudflare R2 berhasil dan bucket dapat diakses!'
-        );
-    } catch (AwsException $e) {
-        // Tangkap pengecualian AWS SDK
-        $error_message = $e->getMessage();
-        if (strpos($error_message, 'Forbidden') !== false || strpos($error_message, 'Access Denied') !== false) {
-            $error_message = 'Akses Ditolak. Pastikan Access Key, Secret Key, dan nama Bucket sudah benar dan memiliki izin yang memadai.';
-        } elseif (strpos($error_message, 'Endpoint') !== false) {
-            $error_message = 'Endpoint tidak valid atau tidak dapat dijangkau. Pastikan URL Endpoint R2 sudah benar.';
-        } elseif (strpos($error_message, 'NoSuchBucket') !== false) {
-            $error_message = 'Bucket tidak ditemukan. Pastikan nama Bucket R2 sudah benar.';
-        }
-        error_log('IWP Offloader Test Connection Error: ' . $e->getMessage());
-        return array(
-            'status'  => 'error',
-            'message' => 'Gagal terhubung ke Cloudflare R2: ' . $error_message
-        );
-    } catch (Exception $e) {
-        // Tangkap pengecualian umum lainnya
-        error_log('IWP Offloader Test Connection General Error: ' . $e->getMessage());
-        return array(
-            'status'  => 'error',
-            'message' => 'Terjadi kesalahan tidak terduga: ' . $e->getMessage()
-        );
+/**
+ * Mengunggah satu file attachment ke R2 dan memperbarui metadata.
+ *
+ * @param int $attachment_id ID dari attachment.
+ * @param string $migration_action 'copy' atau 'move'.
+ * @return bool True jika berhasil, False jika gagal.
+ */
+function iwp_offloader_process_attachment($attachment_id, $migration_action = 'copy')
+{
+    $options = get_option('iwp_offloader_settings');
+    $upload_to_r2 = isset($options['upload_to_r2']) && $options['upload_to_r2'] === 'yes';
+
+    // Pastikan offloading diaktifkan
+    if (!$upload_to_r2) {
+        return false;
     }
+
+    $file_path = get_attached_file($attachment_id);
+
+    // Cek apakah file sudah di-offload sebelumnya atau tidak ada
+    $is_offloaded = get_post_meta($attachment_id, 'r2_offloaded', true);
+    if ($is_offloaded || !file_exists($file_path)) {
+        return false;
+    }
+
+    // Mendapatkan direktori upload
+    $upload_dir = wp_get_upload_dir();
+    $relative_path = str_replace($upload_dir['basedir'] . '/', '', $file_path);
+    $object_key = iwp_offloader_get_object_key($relative_path, $options['r2_upload_path_prefix']);
+
+    // Mulai proses offload
+    $uploaded = iwp_offloader_upload_file($file_path, $object_key, $options);
+
+    if ($uploaded) {
+        // Hapus file lokal jika opsi 'move' dipilih
+        if ($migration_action === 'move') {
+            unlink($file_path);
+        }
+
+        // Perbarui metadata attachment untuk menunjukkan bahwa file telah di-offload
+        update_post_meta($attachment_id, 'r2_offloaded', 'yes');
+
+        return true;
+    }
+
+    return false;
 }
 
 /**
- * Handler AJAX untuk migrasi media dari lokal ke R2 secara bertahap.
+ * Fungsi untuk melakukan migrasi massal dari lokal ke R2.
+ * @param string $migration_action 'copy' atau 'move'.
+ * @return array Hasil migrasi.
  */
-function iwp_offloader_migrate_to_r2_callback()
+function iwp_offloader_migrate_to_r2_logic($migration_action = 'copy')
 {
-    check_ajax_referer('iwp_offloader_migration_nonce', 'nonce');
-
-    // Pastikan user memiliki hak akses
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error('Anda tidak memiliki izin yang memadai.');
-    }
-
-    // Ambil offset dan limit dari request
-    $offset = isset($_POST['offset']) ? intval($_POST['offset']) : 0;
-    $limit = isset($_POST['limit']) ? intval($_POST['limit']) : 10;
-    $action_type = isset($_POST['action_type']) ? sanitize_text_field($_POST['action_type']) : 'copy';
-
-    $options = get_option('iwp_offloader_settings');
-    $uploads_dir = wp_get_upload_dir();
     $processed_count = 0;
+    $failed_count = 0;
 
-    // Dapatkan semua ID attachment yang belum diupload ke R2 (berdasarkan URL lokal)
-    $args = array(
+    $query_args = [
         'post_type'      => 'attachment',
-        'post_status'    => 'inherit',
-        'posts_per_page' => $limit,
-        'offset'         => $offset,
-        'meta_query' => array(
+        'posts_per_page' => -1,
+        'post_status'    => 'any',
+        'fields'         => 'ids',
+        'meta_query' => [
             'relation' => 'OR',
-            array(
-                'key'     => '_iwp_offloaded', // Meta key untuk menandai file yang sudah di-offload
-                'compare' => 'NOT EXISTS'
-            ),
-            array(
-                'key'     => '_iwp_offloaded',
+            [
+                'key'     => 'r2_offloaded',
+                'compare' => 'NOT EXISTS',
+            ],
+            [
+                'key'     => 'r2_offloaded',
                 'value'   => 'no',
-                'compare' => '='
-            ),
-        ),
-        'fields'         => 'ids',
-    );
+            ],
+        ],
+    ];
 
-    $query = new WP_Query($args);
-    $attachment_ids = $query->posts;
-    $total_attachments = $query->found_posts;
+    $attachments = get_posts($query_args);
 
-    if (empty($attachment_ids)) {
-        wp_send_json_success(array(
-            'processed'  => $offset,
-            'total'      => $total_attachments,
-            'has_more'   => false,
-            'message'    => 'Tidak ada lagi file untuk diproses.'
-        ));
+    if (empty($attachments)) {
+        return ['success' => true, 'message' => 'Tidak ada file media baru untuk dimigrasi ke R2.'];
     }
 
-    // Inisialisasi S3Client
-    $s3_client_args = array(
-        'version'     => 'latest',
-        'region'      => sanitize_text_field($options['r2_region']),
-        'endpoint'    => sanitize_url($options['r2_endpoint']),
-        'credentials' => array(
-            'key'    => sanitize_text_field($options['r2_access_key']),
-            'secret' => sanitize_text_field($options['r2_secret_key']),
-        ),
-        'http'        => ['verify' => false]
-    );
-    $s3Client = new S3Client($s3_client_args);
-
-    foreach ($attachment_ids as $attachment_id) {
-        $file_path = get_attached_file($attachment_id);
-
-        if ($file_path && file_exists($file_path)) {
-            $relative_path = str_replace($uploads_dir['basedir'], '', $file_path);
-            $relative_path = ltrim($relative_path, '/');
-
-            $object_path = $relative_path;
-            if (!empty($options['r2_upload_path_prefix'])) {
-                $prefix = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/');
-                $object_path = $prefix . '/' . $object_path;
-            }
-
-            $mime_type = get_post_mime_type($attachment_id);
-            $object_acl = sanitize_text_field($options['r2_object_acl']);
-
-            $upload_params = array(
-                'Bucket'      => sanitize_text_field($options['r2_bucket']),
-                'Key'         => $object_path,
-                'SourceFile'  => $file_path,
-                'ACL'         => $object_acl,
-                'ContentType' => $mime_type,
-            );
-
-            try {
-                $result = $s3Client->putObject($upload_params);
-                if (isset($result['ObjectURL'])) {
-                    // Berhasil diunggah
-                    update_post_meta($attachment_id, '_iwp_offloaded', 'yes');
-
-                    // Hapus file lokal jika opsi "move" dipilih
-                    if ($action_type === 'move') {
-                        unlink($file_path);
-                    }
-
-                    $processed_count++;
-                }
-            } catch (AwsException $e) {
-                // Log error tapi lanjutkan ke file berikutnya
-                error_log("IWP Offloader Migration Error (Upload): " . $e->getMessage());
-                // Tandai gagal
-                update_post_meta($attachment_id, '_iwp_offloaded', 'no');
-            }
+    foreach ($attachments as $attachment_id) {
+        if (iwp_offloader_process_attachment($attachment_id, $migration_action)) {
+            $processed_count++;
+        } else {
+            $failed_count++;
         }
     }
 
-    wp_send_json_success(array(
-        'processed'  => $offset + $processed_count,
-        'total'      => $total_attachments,
-        'has_more'   => ($offset + $limit) < $total_attachments,
-        'message'    => "Mengunggah {$processed_count} file ke R2."
-    ));
+    return [
+        'success' => true,
+        'message' => "Migrasi selesai. Total file diproses: $processed_count. Gagal: $failed_count."
+    ];
 }
 
 /**
- * Handler AJAX untuk migrasi media dari R2 ke lokal secara bertahap.
+ * Fungsi untuk melakukan migrasi massal dari R2 kembali ke lokal.
+ * Untuk saat ini, fungsi ini adalah placeholder.
+ * @param string $migration_action 'copy' atau 'move'.
+ * @return array Hasil migrasi.
  */
-function iwp_offloader_migrate_from_r2_callback()
+function iwp_offloader_migrate_from_r2_logic($migration_action = 'copy')
 {
-    check_ajax_referer('iwp_offloader_migration_nonce', 'nonce');
-
-    // Pastikan user memiliki hak akses
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error('Anda tidak memiliki izin yang memadai.');
-    }
-
-    $offset = isset($_POST['offset']) ? intval($_POST['offset']) : 0;
-    $limit = isset($_POST['limit']) ? intval($_POST['limit']) : 10;
-    $action_type = isset($_POST['action_type']) ? sanitize_text_field($_POST['action_type']) : 'copy';
-
-    $options = get_option('iwp_offloader_settings');
-    $uploads_dir = wp_get_upload_dir();
-    $processed_count = 0;
-
-    // Dapatkan semua ID attachment yang sudah diupload ke R2
-    $args = array(
-        'post_type'      => 'attachment',
-        'post_status'    => 'inherit',
-        'posts_per_page' => $limit,
-        'offset'         => $offset,
-        'meta_key'       => '_iwp_offloaded',
-        'meta_value'     => 'yes',
-        'fields'         => 'ids',
-    );
-
-    $query = new WP_Query($args);
-    $attachment_ids = $query->posts;
-    $total_attachments = $query->found_posts;
-
-    if (empty($attachment_ids)) {
-        wp_send_json_success(array(
-            'processed'  => $offset,
-            'total'      => $total_attachments,
-            'has_more'   => false,
-            'message'    => 'Tidak ada lagi file untuk diproses.'
-        ));
-    }
-
-    // Inisialisasi S3Client
-    $s3_client_args = array(
-        'version'     => 'latest',
-        'region'      => sanitize_text_field($options['r2_region']),
-        'endpoint'    => sanitize_url($options['r2_endpoint']),
-        'credentials' => array(
-            'key'    => sanitize_text_field($options['r2_access_key']),
-            'secret' => sanitize_text_field($options['r2_secret_key']),
-        ),
-        'http'        => ['verify' => false]
-    );
-    $s3Client = new S3Client($s3_client_args);
-
-    foreach ($attachment_ids as $attachment_id) {
-        $file_path = get_attached_file($attachment_id);
-
-        if ($file_path) {
-            $relative_path = str_replace($uploads_dir['basedir'], '', $file_path);
-            $relative_path = ltrim($relative_path, '/');
-
-            $object_path = $relative_path;
-            if (!empty($options['r2_upload_path_prefix'])) {
-                $prefix = trim(sanitize_text_field($options['r2_upload_path_prefix']), '/');
-                $object_path = $prefix . '/' . $object_path;
-            }
-
-            $local_file_path = $uploads_dir['basedir'] . $relative_path;
-            // Pastikan folder lokal ada
-            wp_mkdir_p(dirname($local_file_path));
-
-            try {
-                // Unduh file dari R2 ke lokal
-                $s3Client->getObject([
-                    'Bucket' => sanitize_text_field($options['r2_bucket']),
-                    'Key'    => $object_path,
-                    'SaveAs' => $local_file_path,
-                ]);
-
-                // Hapus metadata R2 setelah berhasil diunduh
-                if (file_exists($local_file_path)) {
-                    delete_post_meta($attachment_id, '_iwp_offloaded');
-
-                    // Hapus file di R2 jika opsi "move" dipilih
-                    if ($action_type === 'move') {
-                        $s3Client->deleteObject([
-                            'Bucket' => sanitize_text_field($options['r2_bucket']),
-                            'Key'    => $object_path,
-                        ]);
-                    }
-
-                    $processed_count++;
-                }
-            } catch (AwsException $e) {
-                error_log("IWP Offloader Migration Error (Download): " . $e->getMessage());
-                // Biarkan meta data tetap ada jika gagal
-            }
-        }
-    }
-
-    wp_send_json_success(array(
-        'processed'  => $offset + $processed_count,
-        'total'      => $total_attachments,
-        'has_more'   => ($offset + $limit) < $total_attachments,
-        'message'    => "Menyalin {$processed_count} file dari R2 ke lokal."
-    ));
-}
-
-/**
- * Fungsi pembantu untuk mendapatkan ID attachment dari URL file
- *
- * @param string $url URL file
- * @return int|false ID attachment atau false jika tidak ditemukan.
- */
-function iwp_offloader_get_attachment_id_from_url($url)
-{
-    global $wpdb;
-    $attachment_id = false;
-
-    // Periksa apakah URL sudah di R2 atau masih lokal
-    $options = get_option('iwp_offloader_settings');
-    $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($options);
-    $is_r2_url = strpos($url, $r2_prefixed_base_url) === 0;
-
-    // Ambil base url lokal
-    $uploads_dir = wp_get_upload_dir();
-    $local_base_url = trailingslashit($uploads_dir['baseurl']);
-
-    if ($is_r2_url) {
-        // Jika URL dari R2, ubah kembali ke URL lokal untuk pencarian
-        $local_url_path = str_replace($r2_prefixed_base_url, $local_base_url, $url);
-    } else {
-        $local_url_path = $url;
-    }
-
-    $query = $wpdb->prepare(
-        "SELECT ID FROM $wpdb->posts WHERE guid = %s",
-        $local_url_path
-    );
-
-    $attachment_id = $wpdb->get_var($query);
-
-    return $attachment_id ? intval($attachment_id) : false;
+    return ['success' => true, 'message' => 'Fungsi migrasi dari R2 belum diimplementasikan.'];
 }

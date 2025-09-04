@@ -1,143 +1,171 @@
 jQuery(document).ready(function ($) {
-    // Logika untuk tombol test koneksi
+
+    /**
+     * Mengambil pesan dari objek respons AJAX yang tidak konsisten.
+     * @param {object} response Objek respons dari AJAX.
+     * @returns {string} Pesan yang relevan atau pesan fallback.
+     */
+    function getAjaxMessage(response) {
+        // Coba baca dari format wp_send_json_success (mengandung 'data')
+        if (response.data && response.data.message) {
+            return response.data.message;
+        }
+        // Coba baca dari format wp_send_json (mengandung 'message')
+        if (response.message) {
+            return response.message;
+        }
+        return 'Respons tidak valid dari server.';
+    }
+
+    // Handler untuk tombol test koneksi
     $('#iwp-offloader-test-connection').on('click', function (e) {
         e.preventDefault();
+        var button = $(this);
+        var statusDiv = $('#iwp-offloader-test-result');
+        var originalText = button.text();
 
-        var $button = $(this);
-        var $resultDiv = $('#iwp-offloader-test-result');
-        $resultDiv.removeClass('notice notice-success notice-error').html('<p>Mencoba koneksi ke Cloudflare R2... <span class="spinner is-active"></span></p>');
-        $button.prop('disabled', true);
+        statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>Menguji koneksi...</strong></p></div>');
+        button.text('Menguji...').prop('disabled', true);
 
-        var formData = $('form[action="options.php"]').serializeArray();
+        var settingsForm = $('form[action="options.php"]');
+        var formData = settingsForm.serializeArray();
         var settings = {};
-        formData.forEach(function (item) {
-            if (item.name.startsWith('iwp_offloader_settings[')) {
-                var name = item.name.substring(item.name.indexOf('[') + 1, item.name.indexOf(']'));
-                settings[name] = item.value;
+        $(formData).each(function (i, field) {
+            if (field.name.startsWith('iwp_offloader_settings[')) {
+                var name = field.name.replace('iwp_offloader_settings[', '').replace(']', '');
+                settings[name] = field.value;
             }
         });
+
+        var data = {
+            'action': 'iwp_offloader_test_connection',
+            'nonce': iwpOffloaderAdmin.test_connection_nonce,
+            'settings': settings
+        };
 
         $.ajax({
             url: iwpOffloaderAdmin.ajax_url,
             type: 'POST',
-            data: {
-                action: 'iwp_offloader_test_connection',
-                nonce: iwpOffloaderAdmin.test_connection_nonce, // <-- Perbaikan di sini
-                settings: settings
-            },
-            success: function (response) {
-                if (response.status === 'success') {
-                    $resultDiv.addClass('notice notice-success').html('<p><strong>Sukses:</strong> ' + response.message + '</p>');
+            data: data
+        })
+            .done(function (response) {
+                var message = getAjaxMessage(response);
+                if (response.success) {
+                    statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>Berhasil:</strong> ' + message + '</p></div>');
                 } else {
-                    $resultDiv.addClass('notice notice-error').html('<p><strong>Gagal:</strong> ' + response.message + '</p>');
+                    statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + message + '</p></div>');
                 }
-            },
-            error: function (jqXHR, textStatus, errorThrown) {
-                $resultDiv.addClass('notice notice-error').html('<p><strong>Error AJAX:</strong> ' + textStatus + ' - ' + errorThrown + '</p>');
-            },
-            complete: function () {
-                $button.prop('disabled', false);
-            }
-        });
+            })
+            .fail(function (jqXHR, textStatus, errorThrown) {
+                var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
+                if (jqXHR.responseText) {
+                    try {
+                        var jsonResponse = JSON.parse(jqXHR.responseText);
+                        errorMessage = getAjaxMessage(jsonResponse);
+                    } catch (e) {
+                        errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
+                    }
+                }
+                statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
+            })
+            .always(function () {
+                button.text(originalText).prop('disabled', false);
+            });
     });
 
-    // Logika untuk tombol migrasi ke R2
+    // Handler untuk tombol migrasi ke R2
     $('#iwp-offloader-migrate-to-r2').on('click', function (e) {
         e.preventDefault();
+        var button = $(this);
+        var statusDiv = $('#iwp-offloader-migration-to-r2-result');
+        var originalText = button.text();
 
-        var $button = $(this);
-        var $resultDiv = $('#iwp-offloader-migration-to-r2-result');
-        var actionType = $('input[name="iwp-offloader-migration-to-r2-action"]:checked').val();
-        var offset = 0;
-        var limit = 10;
+        statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>Migrasi sedang diproses...</strong> Jangan tutup halaman ini.</p></div>');
+        button.text('Memproses...').prop('disabled', true);
 
-        $button.prop('disabled', true).text('Memproses...');
-        $resultDiv.removeClass('notice notice-success notice-error').html('<p class="spinner is-active">Memulai migrasi ke R2...</p>');
+        var migrationAction = $('input[name="iwp-offloader-migration-to-r2-action"]:checked').val();
 
-        function migrate_to_r2_batch() {
-            $.ajax({
-                url: iwpOffloaderAdmin.ajax_url,
-                type: 'POST',
-                data: {
-                    action: 'iwp_offloader_migrate_to_r2',
-                    nonce: iwpOffloaderAdmin.migration_nonce, // <-- Perbaikan di sini
-                    offset: offset,
-                    limit: limit,
-                    action_type: actionType
-                },
-                success: function (response) {
-                    if (response.success) {
-                        $resultDiv.html('<p class="spinner is-active">Memproses ' + response.data.processed + ' dari ' + response.data.total + ' file. ' + response.data.message + '</p>');
+        var data = {
+            'action': 'iwp_offloader_migrate_to_r2',
+            'nonce': iwpOffloaderAdmin.migration_nonce,
+            'migration_action': migrationAction
+        };
 
-                        if (response.data.has_more) {
-                            offset += limit;
-                            migrate_to_r2_batch();
-                        } else {
-                            $resultDiv.html('<p class="notice notice-success"><strong>Selesai:</strong> Semua file media telah diproses!</p>');
-                            $button.prop('disabled', false).text('Mulai Migrasi ke R2');
-                        }
-                    } else {
-                        $resultDiv.html('<p class="notice notice-error"><strong>Gagal:</strong> ' + response.data + '</p>');
-                        $button.prop('disabled', false).text('Mulai Migrasi ke R2');
-                    }
-                },
-                error: function () {
-                    $resultDiv.html('<p class="notice notice-error"><strong>Error AJAX:</strong> Terjadi kesalahan. Silakan coba lagi.</p>');
-                    $button.prop('disabled', false).text('Mulai Migrasi ke R2');
+        $.ajax({
+            url: iwpOffloaderAdmin.ajax_url,
+            type: 'POST',
+            data: data
+        })
+            .done(function (response) {
+                var message = getAjaxMessage(response);
+                if (response.success) {
+                    statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>Berhasil:</strong> ' + message + '</p></div>');
+                } else {
+                    statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + message + '</p></div>');
                 }
+            })
+            .fail(function (jqXHR, textStatus, errorThrown) {
+                var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
+                if (jqXHR.responseText) {
+                    try {
+                        var jsonResponse = JSON.parse(jqXHR.responseText);
+                        errorMessage = getAjaxMessage(jsonResponse);
+                    } catch (e) {
+                        errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
+                    }
+                }
+                statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
+            })
+            .always(function () {
+                button.text(originalText).prop('disabled', false);
             });
-        }
-
-        migrate_to_r2_batch();
     });
 
-    // Logika untuk tombol migrasi dari R2 ke Lokal
+    // Handler untuk tombol migrasi dari R2
     $('#iwp-offloader-migrate-from-r2').on('click', function (e) {
         e.preventDefault();
+        var button = $(this);
+        var statusDiv = $('#iwp-offloader-migration-from-r2-result');
+        var originalText = button.text();
 
-        var $button = $(this);
-        var $resultDiv = $('#iwp-offloader-migration-from-r2-result');
-        var actionType = $('input[name="iwp-offloader-migration-from-r2-action"]:checked').val();
-        var offset = 0;
-        var limit = 10;
+        statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>Migrasi sedang diproses...</strong> Jangan tutup halaman ini.</p></div>');
+        button.text('Memproses...').prop('disabled', true);
 
-        $button.prop('disabled', true).text('Memproses...');
-        $resultDiv.removeClass('notice notice-success notice-error').html('<p class="spinner is-active">Memulai migrasi dari R2 ke lokal...</p>');
+        var migrationAction = $('input[name="iwp-offloader-migration-from-r2-action"]:checked').val();
 
-        function migrate_from_r2_batch() {
-            $.ajax({
-                url: iwpOffloaderAdmin.ajax_url,
-                type: 'POST',
-                data: {
-                    action: 'iwp_offloader_migrate_from_r2',
-                    nonce: iwpOffloaderAdmin.migration_nonce, // <-- Perbaikan di sini
-                    offset: offset,
-                    limit: limit,
-                    action_type: actionType
-                },
-                success: function (response) {
-                    if (response.success) {
-                        $resultDiv.html('<p class="spinner is-active">Memproses ' + response.data.processed + ' dari ' + response.data.total + ' file. ' + response.data.message + '</p>');
+        var data = {
+            'action': 'iwp_offloader_migrate_from_r2',
+            'nonce': iwpOffloaderAdmin.migration_nonce,
+            'migration_action': migrationAction
+        };
 
-                        if (response.data.has_more) {
-                            offset += limit;
-                            migrate_from_r2_batch();
-                        } else {
-                            $resultDiv.html('<p class="notice notice-success"><strong>Selesai:</strong> Semua file media telah diproses!</p>');
-                            $button.prop('disabled', false).text('Mulai Salin dari R2');
-                        }
-                    } else {
-                        $resultDiv.html('<p class="notice notice-error"><strong>Gagal:</strong> ' + response.data + '</p>');
-                        $button.prop('disabled', false).text('Mulai Salin dari R2');
-                    }
-                },
-                error: function () {
-                    $resultDiv.html('<p class="notice notice-error"><strong>Error AJAX:</strong> Terjadi kesalahan. Silakan coba lagi.</p>');
-                    $button.prop('disabled', false).text('Mulai Salin dari R2');
+        $.ajax({
+            url: iwpOffloaderAdmin.ajax_url,
+            type: 'POST',
+            data: data
+        })
+            .done(function (response) {
+                var message = getAjaxMessage(response);
+                if (response.success) {
+                    statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>Berhasil:</strong> ' + message + '</p></div>');
+                } else {
+                    statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + message + '</p></div>');
                 }
+            })
+            .fail(function (jqXHR, textStatus, errorThrown) {
+                var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
+                if (jqXHR.responseText) {
+                    try {
+                        var jsonResponse = JSON.parse(jqXHR.responseText);
+                        errorMessage = getAjaxMessage(jsonResponse);
+                    } catch (e) {
+                        errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
+                    }
+                }
+                statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
+            })
+            .always(function () {
+                button.text(originalText).prop('disabled', false);
             });
-        }
-
-        migrate_from_r2_batch();
     });
 });

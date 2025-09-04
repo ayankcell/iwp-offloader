@@ -33,6 +33,7 @@ if (file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
 require_once IWP_OFFLOADER_PATH . 'includes/r2-uploader.php';
 require_once IWP_OFFLOADER_PATH . 'admin/settings-page.php';
 require_once IWP_OFFLOADER_PATH . 'includes/wpcom-cdn-integration.php';
+require_once IWP_OFFLOADER_PATH . 'includes/wsrv-nl-integration.php';
 
 /**
  * Fungsi yang dijalankan saat plugin diaktivasi
@@ -52,7 +53,9 @@ function iwp_offloader_activate()
             'r2_object_acl'     => 'private',
             'upload_to_r2'      => 'no', // Default tidak aktif
             'r2_upload_path_prefix' => '',
-            'enable_wpcom_cdn'  => 'no'
+            'enable_wpcom_cdn'  => 'no',
+            'enable_wsrv_nl_cdn' => 'no',
+            'wsrv_nl_crop_position' => 'center'
         );
         add_option('iwp_offloader_settings', $default_settings);
     }
@@ -64,6 +67,14 @@ function iwp_offloader_activate()
     }
     if (! isset($current_settings['enable_wpcom_cdn'])) {
         $current_settings['enable_wpcom_cdn'] = 'no';
+        update_option('iwp_offloader_settings', $current_settings);
+    }
+    if (! isset($current_settings['enable_wsrv_nl_cdn'])) {
+        $current_settings['enable_wsrv_nl_cdn'] = 'no';
+        update_option('iwp_offloader_settings', $current_settings);
+    }
+    if (! isset($current_settings['wsrv_nl_crop_position'])) {
+        $current_settings['wsrv_nl_crop_position'] = 'center';
         update_option('iwp_offloader_settings', $current_settings);
     }
 }
@@ -78,9 +89,6 @@ function iwp_offloader_deactivate()
 }
 register_deactivation_hook(__FILE__, 'iwp_offloader_deactivate');
 
-/**
- * Enqueue script admin untuk AJAX test koneksi dan migrasi
- */
 /**
  * Enqueue script admin untuk AJAX test koneksi dan migrasi
  */
@@ -100,41 +108,10 @@ function iwp_offloader_admin_scripts()
             'iwpOffloaderAdmin',
             array(
                 'ajax_url'            => admin_url('admin-ajax.php'),
-                // Nonce untuk tes koneksi
                 'test_connection_nonce' => wp_create_nonce('iwp_offloader_test_connection_nonce'),
-                // Nonce untuk migrasi
                 'migration_nonce'       => wp_create_nonce('iwp_offloader_migration_nonce')
             )
         );
     }
 }
 add_action('admin_enqueue_scripts', 'iwp_offloader_admin_scripts');
-
-/**
- * Handler AJAX untuk tes koneksi R2
- */
-function iwp_offloader_ajax_test_connection()
-{
-    check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
-
-    $posted_settings = isset($_POST['settings']) ? wp_parse_args($_POST['settings']) : array();
-    $options = array_merge(get_option('iwp_offloader_settings', array()), $posted_settings);
-
-    $result = iwp_offloader_test_r2_connection($options);
-
-    wp_send_json($result);
-}
-add_action('wp_ajax_iwp_offloader_test_connection', 'iwp_offloader_ajax_test_connection');
-
-// --- Perbaikan Bagian Ini ---
-/**
- * Mendaftarkan semua hook AJAX.
- */
-function iwp_offloader_register_ajax_hooks()
-{
-    add_action('wp_ajax_iwp_offloader_migrate_to_r2', 'iwp_offloader_migrate_to_r2_callback');
-    add_action('wp_ajax_iwp_offloader_migrate_from_r2', 'iwp_offloader_migrate_from_r2_callback');
-}
-// Hook ke 'init' untuk memastikan fungsi-fungsi ini terdaftar dengan benar
-add_action('init', 'iwp_offloader_register_ajax_hooks');
-// --- Akhir Perbaikan ---
