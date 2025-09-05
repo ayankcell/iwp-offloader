@@ -4,7 +4,7 @@
  * Plugin Name: IWP - IWakPeyek Offloader
  * Plugin URI: https://sadiskon.com
  * Description: Mengunggah media WordPress ke Cloudflare R2 atau object storage yang kompatibel dengan S3.
- * Version: 1.0.2
+ * Version: 1.0.4
  * Author: Ahyar
  * Author URI: https://ahyar.id
  * License: GPL2
@@ -18,6 +18,7 @@ if (! defined('ABSPATH')) {
 // Definisikan konstanta untuk jalur plugin
 define('IWP_OFFLOADER_PATH', plugin_dir_path(__FILE__));
 define('IWP_OFFLOADER_URL', plugin_dir_url(__FILE__));
+define('IWP_OFFLOADER_SETTINGS_KEY', 'iwp_offloader_settings');
 
 // Memuat file autoload Composer jika ada
 if (file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
@@ -32,51 +33,31 @@ if (file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
 // Memuat file-file yang diperlukan
 require_once IWP_OFFLOADER_PATH . 'includes/r2-uploader.php';
 require_once IWP_OFFLOADER_PATH . 'admin/settings-page.php';
-require_once IWP_OFFLOADER_PATH . 'includes/wpcom-cdn-integration.php';
-require_once IWP_OFFLOADER_PATH . 'includes/wsrv-nl-integration.php';
+// require_once IWP_OFFLOADER_PATH . 'includes/wsrv-nl-integration.php';
+
+// Memuat file inti untuk manipulasi URL gambar
+require_once IWP_OFFLOADER_PATH . 'includes/image-processor.php';
 
 /**
  * Fungsi yang dijalankan saat plugin diaktivasi
  */
 function iwp_offloader_activate()
 {
-    // Tambahkan opsi default jika belum ada
-    $options = get_option('iwp_offloader_settings');
-    if (empty($options)) {
-        $default_settings = array(
-            'r2_endpoint'       => '',
-            'r2_bucket'         => '',
-            'r2_access_key'     => '',
-            'r2_secret_key'     => '',
-            'r2_bucket_url'     => '',
-            'r2_region'         => 'auto', // Default Cloudflare R2
-            'r2_object_acl'     => 'private',
-            'upload_to_r2'      => 'no', // Default tidak aktif
-            'r2_upload_path_prefix' => '',
-            'enable_wpcom_cdn'  => 'no',
-            'enable_wsrv_nl_cdn' => 'no',
-            'wsrv_nl_crop_position' => 'center'
-        );
-        add_option('iwp_offloader_settings', $default_settings);
-    }
-    // Jika plugin sudah aktif dan belum ada opsi ini, tambahkan secara manual
-    $current_settings = get_option('iwp_offloader_settings', array());
-    if (! isset($current_settings['r2_upload_path_prefix'])) {
-        $current_settings['r2_upload_path_prefix'] = '';
-        update_option('iwp_offloader_settings', $current_settings);
-    }
-    if (! isset($current_settings['enable_wpcom_cdn'])) {
-        $current_settings['enable_wpcom_cdn'] = 'no';
-        update_option('iwp_offloader_settings', $current_settings);
-    }
-    if (! isset($current_settings['enable_wsrv_nl_cdn'])) {
-        $current_settings['enable_wsrv_nl_cdn'] = 'no';
-        update_option('iwp_offloader_settings', $current_settings);
-    }
-    if (! isset($current_settings['wsrv_nl_crop_position'])) {
-        $current_settings['wsrv_nl_crop_position'] = 'center';
-        update_option('iwp_offloader_settings', $current_settings);
-    }
+    $default_settings = array(
+        'r2_endpoint'           => '',
+        'r2_bucket'             => '',
+        'r2_access_key'         => '',
+        'r2_secret_key'         => '',
+        'r2_bucket_url'         => '',
+        'r2_region'             => 'auto',
+        'r2_object_acl'         => 'private',
+        'upload_to_r2'          => 'no',
+        'r2_upload_path_prefix' => '',
+        'cdn_option'            => 'none',
+        'wsrv_nl_crop_position' => 'center'
+    );
+    // Gunakan update_option untuk menghindari error jika opsi sudah ada
+    update_option(IWP_OFFLOADER_SETTINGS_KEY, $default_settings, 'no');
 }
 register_activation_hook(__FILE__, 'iwp_offloader_activate');
 
@@ -107,7 +88,7 @@ function iwp_offloader_admin_scripts()
             'iwp-offloader-admin',
             'iwpOffloaderAdmin',
             array(
-                'ajax_url'            => admin_url('admin-ajax.php'),
+                'ajax_url'              => admin_url('admin-ajax.php'),
                 'test_connection_nonce' => wp_create_nonce('iwp_offloader_test_connection_nonce'),
                 'migration_nonce'       => wp_create_nonce('iwp_offloader_migration_nonce')
             )
@@ -115,3 +96,190 @@ function iwp_offloader_admin_scripts()
     }
 }
 add_action('admin_enqueue_scripts', 'iwp_offloader_admin_scripts');
+
+/**
+ * Menambahkan filter untuk mengganti URL gambar di konten
+ *
+ * Filter ini akan memproses semua tag <img> di dalam konten.
+ * Ini adalah bagian inti yang hilang dari plugin Anda.
+ */
+function iwp_offloader_filter_content_images($content)
+{
+    $settings = get_option(IWP_OFFLOADER_SETTINGS_KEY);
+    $upload_to_r2_active = isset($settings['upload_to_r2']) && $settings['upload_to_r2'] === 'yes';
+    $cdn_option = isset($settings['cdn_option']) ? $settings['cdn_option'] : 'none';
+
+    // Jika offload dan CDN tidak aktif, kembalikan konten asli
+    if (! $upload_to_r2_active && $cdn_option === 'none') {
+        return $content;
+    }
+
+    // Gunakan DOMDocument atau sejenisnya untuk memproses tag <img> secara aman
+    if (! class_exists('DOMDocument')) {
+        return $content;
+    }
+
+    $dom = new DOMDocument();
+    // Gunakan @ untuk menekan error parsing HTML yang tidak valid
+    @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $content, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+    $images = $dom->getElementsByTagName('img');
+
+    foreach ($images as $img) {
+        $original_src = $img->getAttribute('src');
+
+        // Lewati jika bukan URL lokal
+        if (strpos($original_src, home_url()) === false) {
+            continue;
+        }
+
+        // Dapatkan path relatif dari URL
+        $relative_path = str_replace(home_url('/'), '', $original_src);
+
+        // Ambil atribut width dan height jika ada
+        $width = $img->getAttribute('width');
+        $height = $img->getAttribute('height');
+
+        // Ambil atribut data-modifier jika ada
+        $data_modifier = $img->getAttribute('data-modifier');
+
+        // Panggil fungsi pemroses URL yang akan kita buat di image-processor.php
+        $new_src = iwp_offloader_process_image_url($original_src, $width, $height, $data_modifier, $settings);
+
+        // Jika URL baru berhasil dibuat, ganti atribut src
+        if ($new_src && $new_src !== $original_src) {
+            $img->setAttribute('src', $new_src);
+        }
+    }
+
+    return $dom->saveHTML();
+}
+add_filter('the_content', 'iwp_offloader_filter_content_images', 99);
+
+/**
+ * Filter untuk mengubah URL gambar thumbnail dan attachment lainnya
+ *
+ * Filter ini akan memastikan gambar yang diproses oleh WP (misal: thumbnail)
+ * juga diarahkan dengan benar.
+ */
+function iwp_offloader_filter_attachment_url($url, $post_id)
+{
+    $settings = get_option(IWP_OFFLOADER_SETTINGS_KEY);
+    $upload_to_r2_active = isset($settings['upload_to_r2']) && $settings['upload_to_r2'] === 'yes';
+    $cdn_option = isset($settings['cdn_option']) ? $settings['cdn_option'] : 'none';
+
+    // Jika offload dan CDN tidak aktif, kembalikan URL asli
+    if (! $upload_to_r2_active && $cdn_option === 'none') {
+        return $url;
+    }
+
+    $new_url = iwp_offloader_process_image_url($url, null, null, null, $settings);
+
+    return $new_url ? $new_url : $url;
+}
+add_filter('wp_get_attachment_url', 'iwp_offloader_filter_attachment_url', 99, 2);
+
+/**
+ * Filter untuk mengganti URL gambar thumbnail dan attachment lainnya
+ *
+ * Ini adalah filter tambahan yang sering dibutuhkan untuk kompatibilitas.
+ */
+function iwp_offloader_filter_image_src($image, $attachment_id, $size, $icon)
+{
+    $settings = get_option(IWP_OFFLOADER_SETTINGS_KEY);
+    $upload_to_r2_active = isset($settings['upload_to_r2']) && $settings['upload_to_r2'] === 'yes';
+    $cdn_option = isset($settings['cdn_option']) ? $settings['cdn_option'] : 'none';
+
+    // Jika offload dan CDN tidak aktif, kembalikan URL asli
+    if (! $upload_to_r2_active && $cdn_option === 'none') {
+        return $image;
+    }
+
+    // Ambil URL, lebar, dan tinggi dari array $image
+    $original_url = $image[0];
+    $width = isset($image[1]) ? $image[1] : null;
+    $height = isset($image[2]) ? $image[2] : null;
+
+    $new_url = iwp_offloader_process_image_url($original_url, $width, $height, null, $settings);
+
+    if ($new_url) {
+        $image[0] = $new_url;
+    }
+
+    return $image;
+}
+add_filter('wp_get_attachment_image_src', 'iwp_offloader_filter_image_src', 99, 4);
+
+/**
+ * Mendaftarkan semua hook AJAX.
+ * Bagian ini sudah ada di kode Anda, hanya sebagai penegasan.
+ */
+function iwp_offloader_register_ajax_hooks()
+{
+    add_action('wp_ajax_iwp_offloader_test_connection', 'iwp_offloader_ajax_test_connection');
+    add_action('wp_ajax_iwp_offloader_migrate_to_r2', 'iwp_offloader_migrate_to_r2_callback');
+    add_action('wp_ajax_iwp_offloader_migrate_from_r2', 'iwp_offloader_migrate_from_r2_callback');
+}
+add_action('init', 'iwp_offloader_register_ajax_hooks');
+
+
+/**
+ * Handler AJAX untuk tes koneksi R2
+ */
+function iwp_offloader_ajax_test_connection()
+{
+    // Pastikan nonce valid untuk keamanan
+    check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
+
+    // Pastikan AWS SDK dimuat
+    if (! class_exists('Aws\S3\S3Client')) {
+        wp_send_json_error(array('message' => 'AWS SDK tidak ditemukan. Pastikan sudah terinstal dengan Composer.'));
+    }
+
+    $posted_settings = isset($_POST['settings']) ? wp_parse_args($_POST['settings']) : array();
+    $options = array_merge(get_option(IWP_OFFLOADER_SETTINGS_KEY, array()), $posted_settings);
+
+    // Panggil fungsi tes koneksi
+    $result = iwp_offloader_test_r2_connection($options);
+
+    wp_send_json($result);
+}
+
+/**
+ * Handler AJAX untuk migrasi ke R2
+ */
+function iwp_offloader_migrate_to_r2_callback()
+{
+    // Pastikan pengguna memiliki izin dan nonce valid
+    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+    }
+
+    // Ambil halaman (page) yang diminta untuk migrasi, default 1
+    $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
+    $limit = 10; // Jumlah item per batch
+    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+
+    $result = iwp_offloader_migrate_to_r2_logic($page, $limit, $migration_action);
+
+    wp_send_json_success($result);
+}
+
+/**
+ * Handler AJAX untuk migrasi dari R2
+ */
+function iwp_offloader_migrate_from_r2_callback()
+{
+    // Pastikan pengguna memiliki izin dan nonce valid
+    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+    }
+
+    // Ambil halaman (page) yang diminta untuk migrasi, default 1
+    $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
+    $limit = 10; // Jumlah item per batch
+    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+
+    $result = iwp_offloader_migrate_from_r2_logic($page, $limit, $migration_action);
+
+    wp_send_json_success($result);
+}

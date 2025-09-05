@@ -1,6 +1,6 @@
 <?php
 // Pastikan file tidak diakses secara langsung
-if (! defined('ABSPATH')) {
+if (!defined('ABSPATH')) {
     exit;
 }
 
@@ -38,7 +38,7 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'upload_to_r2',
-        'Aktifkan Upload ke R2',
+        'Aktifkan Offload ke R2',
         'iwp_offloader_toggle_upload_callback',
         'iwp-offloader',
         'iwp_offloader_section_general'
@@ -156,7 +156,6 @@ function iwp_offloader_settings_init()
         'iwp-offloader'
     );
 
-    // Ini adalah field baru yang menggantikan dua field checkbox sebelumnya
     add_settings_field(
         'cdn_option',
         'Pilihan CDN',
@@ -249,7 +248,6 @@ function iwp_offloader_section_general_callback()
  */
 function iwp_offloader_section_cdn_callback()
 {
-    // Deskripsi ini sekarang lebih ringkas karena radio button mencegah pilihan ganda.
     echo '<p>Pilih satu layanan CDN untuk mengoptimalkan gambar Anda.</p>';
 }
 
@@ -346,7 +344,7 @@ function iwp_offloader_cdn_option_callback()
  */
 function iwp_offloader_section_migration_callback()
 {
-    echo '<p>Gunakan fitur di bawah ini untuk memindahkan semua media dari direktori lokal ke Cloudflare R2, atau sebaliknya.</p>';
+    echo '<p>Gunakan fitur di bawah ini untuk memindahkan semua media dari direktori lokal ke Cloudflare R2, atau sebaliknya. Proses ini dilakukan secara bertahap untuk mencegah server timeout.</p>';
 }
 
 /**
@@ -397,84 +395,4 @@ function iwp_offloader_migrate_from_r2_button_callback()
     </button>
     <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
-}
-
-/**
- * Mendaftarkan semua hook AJAX.
- */
-function iwp_offloader_register_ajax_hooks()
-{
-    add_action('wp_ajax_iwp_offloader_test_connection', 'iwp_offloader_ajax_test_connection');
-    add_action('wp_ajax_iwp_offloader_migrate_to_r2', 'iwp_offloader_migrate_to_r2_callback');
-    add_action('wp_ajax_iwp_offloader_migrate_from_r2', 'iwp_offloader_migrate_from_r2_callback');
-}
-add_action('init', 'iwp_offloader_register_ajax_hooks');
-
-
-/**
- * Handler AJAX untuk tes koneksi R2
- */
-function iwp_offloader_ajax_test_connection()
-{
-    // Pastikan nonce valid untuk keamanan
-    check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
-
-    // Pastikan AWS SDK dimuat
-    if (! class_exists('Aws\S3\S3Client')) {
-        wp_send_json_error(array('message' => 'AWS SDK tidak ditemukan. Pastikan sudah terinstal dengan Composer.'));
-    }
-
-    $posted_settings = isset($_POST['settings']) ? wp_parse_args($_POST['settings']) : array();
-    $options = array_merge(get_option('iwp_offloader_settings', array()), $posted_settings);
-
-    // Panggil fungsi tes koneksi
-    $result = iwp_offloader_test_r2_connection($options);
-
-    wp_send_json($result);
-}
-
-/**
- * Handler AJAX untuk migrasi ke R2
- */
-function iwp_offloader_migrate_to_r2_callback()
-{
-    // Pastikan pengguna memiliki izin dan nonce valid
-    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
-        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
-    }
-
-    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
-
-    // Panggil fungsi utama migrasi
-    $result = iwp_offloader_migrate_to_r2_logic($migration_action);
-
-    // Kirimkan hasil dalam format JSON
-    if ($result['success']) {
-        wp_send_json_success(array('message' => $result['message']));
-    } else {
-        wp_send_json_error(array('message' => $result['message']));
-    }
-}
-
-/**
- * Handler AJAX untuk migrasi dari R2
- */
-function iwp_offloader_migrate_from_r2_callback()
-{
-    // Pastikan pengguna memiliki izin dan nonce valid
-    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
-        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
-    }
-
-    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
-
-    // Panggil fungsi utama migrasi (placeholder)
-    $result = iwp_offloader_migrate_from_r2_logic($migration_action);
-
-    // Kirimkan hasil dalam format JSON
-    if ($result['success']) {
-        wp_send_json_success(array('message' => $result['message']));
-    } else {
-        wp_send_json_error(array('message' => $result['message']));
-    }
 }
