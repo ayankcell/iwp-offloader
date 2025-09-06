@@ -27,6 +27,9 @@ class IWP_WP_Integration
         add_filter('wp_calculate_image_srcset', [$this, 'process_srcset'], 20, 5);
         add_filter('post_thumbnail_html', [$this, 'process_content_images'], 20);
         add_filter('render_block', [$this, 'process_render_block'], 20, 2);
+
+        // Tambahkan action untuk DNS prefetch
+        add_action('wp_head', [$this, 'add_dns_prefetch']);
     }
 
     /**
@@ -245,6 +248,47 @@ class IWP_WP_Integration
         }
 
         return implode(', ', $new_sources);
+    }
+
+    /**
+     * Menambahkan link DNS prefetch.
+     */
+    public function add_dns_prefetch()
+    {
+        $links_to_prefetch = [];
+        $cdn_option = isset($this->settings['cdn_option']) ? $this->settings['cdn_option'] : 'none';
+        $upload_to_r2_active = isset($this->settings['upload_to_r2']) && $this->settings['upload_to_r2'] === 'yes';
+
+        // Logika 1: Jika offload R2 aktif dan CDN nonaktif, prefetch domain R2.
+        if ($upload_to_r2_active && $cdn_option === 'none') {
+            $r2_bucket_url = isset($this->settings['r2_bucket_url']) ? $this->settings['r2_bucket_url'] : '';
+            if (!empty($r2_bucket_url)) {
+                $parsed_url = parse_url($r2_bucket_url);
+                if (isset($parsed_url['host'])) {
+                    $links_to_prefetch[] = $parsed_url['host'];
+                }
+            }
+        }
+        // Logika 2: Jika CDN WP.com aktif
+        elseif ($cdn_option === 'wpcom') {
+            for ($i = 0; $i <= 3; $i++) {
+                $links_to_prefetch[] = 'i' . $i . '.wp.com';
+            }
+        }
+        // Logika 3: Jika CDN wsrv.nl aktif
+        elseif ($cdn_option === 'wsrv_nl') {
+            $links_to_prefetch[] = 'wsrv.nl';
+        }
+
+        if (!empty($links_to_prefetch)) {
+            $links_to_prefetch = array_unique($links_to_prefetch);
+            foreach ($links_to_prefetch as $host) {
+                printf(
+                    '<link rel="dns-prefetch" href="%s" />' . "\n",
+                    esc_url_raw('//' . $host)
+                );
+            }
+        }
     }
 
     /**
