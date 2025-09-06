@@ -1,6 +1,5 @@
 jQuery(document).ready(function ($) {
 
-    // ... (Fungsi getAjaxMessage tetap sama) ...
     function getAjaxMessage(response) {
         if (response.data && response.data.message) {
             return response.data.message;
@@ -11,7 +10,7 @@ jQuery(document).ready(function ($) {
         return 'Respons tidak valid dari server.';
     }
 
-    // Handler untuk tombol test koneksi (tetap sama)
+    // Handler untuk tombol test koneksi
     $('#iwp-offloader-test-connection').on('click', function (e) {
         e.preventDefault();
         var button = $(this);
@@ -93,12 +92,17 @@ jQuery(document).ready(function ($) {
             'page': page
         };
 
+        console.log('Sending migration request:', data);
+
         $.ajax({
             url: iwpOffloaderAdmin.ajax_url,
             type: 'POST',
-            data: data
+            data: data,
+            timeout: 30000 // 30 second timeout
         })
             .done(function (response) {
+                console.log('Migration response:', response);
+
                 if (response.success) {
                     var message = response.data.message;
                     var total_files = response.data.total_files;
@@ -107,15 +111,18 @@ jQuery(document).ready(function ($) {
                     var next_page = response.data.next_page;
                     var total_pages = response.data.total_pages;
 
-                    var progressMessage = `Memproses... (Halaman ${page}/${total_pages}) - Berhasil: ${processed_count}, Gagal: ${failed_count}`;
+                    var progressMessage = `Memproses... (Halaman ${page}/${total_pages}) - Total: ${total_files}, Berhasil: ${processed_count}, Gagal: ${failed_count}`;
                     statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>' + progressMessage + '</strong></p></div>');
 
-                    if (next_page <= total_pages) {
-                        // Lanjutkan ke halaman berikutnya
-                        startMigration(type, next_page);
+                    if (next_page > 0 && next_page <= total_pages) {
+                        // Tunggu sebentar sebelum melanjutkan ke halaman berikutnya
+                        setTimeout(function () {
+                            startMigration(type, next_page);
+                        }, 1000);
                     } else {
                         // Migrasi selesai
-                        statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>Berhasil:</strong> Migrasi selesai. Total diproses: ' + total_files + ', Gagal: ' + failed_count + '.</p></div>');
+                        var completionMessage = `Migrasi selesai! Total diproses: ${total_files}, Berhasil: ${processed_count}, Gagal: ${failed_count}`;
+                        statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>' + completionMessage + '</strong></p></div>');
                         button.text(originalText).prop('disabled', false);
                     }
                 } else {
@@ -124,6 +131,8 @@ jQuery(document).ready(function ($) {
                 }
             })
             .fail(function (jqXHR, textStatus, errorThrown) {
+                console.error('Migration failed:', jqXHR, textStatus, errorThrown);
+
                 var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
                 if (jqXHR.responseText) {
                     try {
@@ -133,6 +142,11 @@ jQuery(document).ready(function ($) {
                         errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
                     }
                 }
+
+                if (textStatus === 'timeout') {
+                    errorMessage = "Request timeout. Server membutuhkan waktu terlalu lama untuk merespons.";
+                }
+
                 statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
                 button.text(originalText).prop('disabled', false);
             });
@@ -149,4 +163,6 @@ jQuery(document).ready(function ($) {
         e.preventDefault();
         startMigration('from_r2', 1);
     });
+
+  
 });

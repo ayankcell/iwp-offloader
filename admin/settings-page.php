@@ -207,6 +207,7 @@ function iwp_offloader_settings_init()
         'iwp-offloader',
         'iwp_offloader_section_migration'
     );
+
 }
 add_action('admin_init', 'iwp_offloader_settings_init');
 
@@ -396,3 +397,4 @@ function iwp_offloader_migrate_from_r2_button_callback()
     <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
 }
+
