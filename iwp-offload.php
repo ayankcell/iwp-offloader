@@ -4,14 +4,14 @@
  * Plugin Name: IWP - IWakPeyek Offloader
  * Plugin URI: https://sadiskon.com
  * Description: Mengunggah media WordPress ke Cloudflare R2 atau object storage yang kompatibel dengan S3.
- * Version: 1.1.0
+ * Version: 1.1.2
  * Author: Ahyar
  * Author URI: https://ahyar.id
  * License: GPL2
  */
 
 // Pastikan file tidak diakses secara langsung
-if (! defined('ABSPATH')) {
+if (!defined('ABSPATH')) {
     exit;
 }
 
@@ -24,9 +24,8 @@ define('IWP_OFFLOADER_SETTINGS_KEY', 'iwp_offloader_settings');
 if (file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
     require_once IWP_OFFLOADER_PATH . 'vendor/autoload.php';
 } else {
-    // Tampilkan peringatan jika Composer tidak ditemukan.
     add_action('admin_notices', function () {
-        echo '<div class="notice notice-error"><p><strong>IWP - IWakPeyek Offloader:</strong> AWS SDK for PHP tidak ditemukan. Pastikan Anda telah menginstalnya via Composer (<code>composer require aws/aws-sdk-php</code>) di direktori plugin atau tambahkan secara manual.</p></div>';
+        echo '<div class="notice notice-error"><p><strong>IWP - IWakPeyek Offloader:</strong> AWS SDK for PHP tidak ditemukan. Pastikan Anda telah menginstalnya via Composer (<code>composer require aws/aws-sdk-php</code>) di direktori plugin.</p></div>';
     });
 }
 
@@ -60,7 +59,7 @@ function iwp_offloader_activate()
 
     update_option(IWP_OFFLOADER_SETTINGS_KEY, $merged_settings, 'no');
 
-    // Schedule cron untuk migrasi background jika diperlukan
+    // Schedule cron untuk migrasi background
     if (!wp_next_scheduled('iwp_offloader_daily_maintenance')) {
         wp_schedule_event(time(), 'daily', 'iwp_offloader_daily_maintenance');
     }
@@ -78,7 +77,7 @@ function iwp_offloader_deactivate()
 register_deactivation_hook(__FILE__, 'iwp_offloader_deactivate');
 
 /**
- * Enqueue script admin untuk AJAX test koneksi dan migrasi
+ * Enqueue script admin untuk AJAX
  */
 function iwp_offloader_admin_scripts($hook)
 {
@@ -121,18 +120,15 @@ add_action('admin_enqueue_scripts', 'iwp_offloader_admin_scripts');
  */
 function iwp_offloader_ajax_test_connection()
 {
-    // Pastikan nonce valid untuk keamanan
     check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
 
-    // Pastikan AWS SDK dimuat
-    if (! class_exists('Aws\S3\S3Client')) {
+    if (!class_exists('Aws\S3\S3Client')) {
         wp_send_json_error(array('message' => 'AWS SDK tidak ditemukan. Pastikan sudah terinstal dengan Composer.'));
     }
 
     $posted_settings = isset($_POST['settings']) ? $_POST['settings'] : array();
     $options = array_merge(get_option(IWP_OFFLOADER_SETTINGS_KEY, array()), $posted_settings);
 
-    // Panggil fungsi tes koneksi
     $result = iwp_offloader_test_r2_connection($options);
 
     if ($result['success']) {
@@ -147,14 +143,12 @@ function iwp_offloader_ajax_test_connection()
  */
 function iwp_offloader_migrate_to_r2_callback()
 {
-    // Pastikan pengguna memiliki izin dan nonce valid
-    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+    if (!current_user_can('manage_options') || !check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
         wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
     }
 
-    // Ambil halaman (page) yang diminta untuk migrasi, default 1
     $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
-    $limit = 10; // Jumlah item per batch
+    $limit = 10;
     $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
 
     $result = iwp_offloader_migrate_to_r2_logic($page, $limit, $migration_action);
@@ -167,14 +161,12 @@ function iwp_offloader_migrate_to_r2_callback()
  */
 function iwp_offloader_migrate_from_r2_callback()
 {
-    // Pastikan pengguna memiliki izin dan nonce valid
-    if (! current_user_can('manage_options') || ! check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
+    if (!current_user_can('manage_options') || !check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
         wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
     }
 
-    // Ambil halaman (page) yang diminta untuk migrasi, default 1
     $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
-    $limit = 10; // Jumlah item per batch
+    $limit = 10;
     $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
 
     $result = iwp_offloader_migrate_from_r2_logic($page, $limit, $migration_action);
@@ -192,6 +184,10 @@ function iwp_offloader_register_ajax_hooks()
     add_action('wp_ajax_iwp_offloader_migrate_from_r2', 'iwp_offloader_migrate_from_r2_callback');
 }
 add_action('init', 'iwp_offloader_register_ajax_hooks');
+
+// Tambahkan hook untuk intervensi unggahan media
+add_filter('wp_handle_upload', 'iwp_offloader_handle_upload');
+add_action('delete_attachment', 'iwp_offloader_delete_attachment_from_r2');
 
 // Initialize the WP Integration
 new IWP_WP_Integration();
