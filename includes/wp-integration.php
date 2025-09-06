@@ -284,7 +284,7 @@ class IWP_WP_Integration
             $links_to_prefetch = array_unique($links_to_prefetch);
             foreach ($links_to_prefetch as $host) {
                 printf(
-                    '<link rel="dns-prefetch" href="%s" />' . "\n",
+                    '<link rel="preconnect" href="%s" />' . "\n",
                     esc_url_raw('//' . $host)
                 );
             }
