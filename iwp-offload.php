@@ -4,7 +4,7 @@
  * Plugin Name: IWP - IWakPeyek Offloader
  * Plugin URI: https://sadiskon.com
  * Description: Mengunggah media WordPress ke Cloudflare R2 atau object storage yang kompatibel dengan S3.
- * Version: 1.1.2
+ * Version: 1.1.3
  * Author: Ahyar
  * Author URI: https://ahyar.id
  * License: GPL2
@@ -188,6 +188,9 @@ add_action('init', 'iwp_offloader_register_ajax_hooks');
 // Tambahkan hook untuk intervensi unggahan media
 add_filter('wp_handle_upload', 'iwp_offloader_handle_upload');
 add_action('delete_attachment', 'iwp_offloader_delete_attachment_from_r2');
+
+// Tambahkan filter untuk memodifikasi metadata attachment
+add_filter('wp_generate_attachment_metadata', 'iwp_offloader_modify_attachment_metadata', 10, 2);
 
 // Initialize the WP Integration
 new IWP_WP_Integration();

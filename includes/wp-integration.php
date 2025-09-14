@@ -59,9 +59,9 @@ class IWP_WP_Integration
             return $image;
         }
 
-        // Cek apakah URL sudah diubah oleh filter `wp_get_attachment_url`
         $processed_url = $image[0];
 
+        // Perbaikan: Selalu gunakan URL R2 jika offload aktif.
         if ($this->should_process_offload()) {
             $processed_url = iwp_offloader_get_r2_url($image[0], $this->settings);
         }
@@ -194,16 +194,48 @@ class IWP_WP_Integration
 
         preg_match('/width=["\']?(\d+)["\']?/', $img_tag, $width_match);
         preg_match('/height=["\']?(\d+)["\']?/', $img_tag, $height_match);
-        preg_match('/data-modifier=["\']?([^\s"\']+)["\']?/', $img_tag, $modifier_match);
+        // --- PERUBAHAN DIMULAI DI SINI ---
+        // Regex diperbaiki untuk menangkap semua konten di antara tanda kutip pembuka dan penutup yang cocok.
+        preg_match('/data-modifier=(["\'])(.*?)\1/', $img_tag, $modifier_match);
+        // --- AKHIR DARI PERUBAHAN REGEX ---
         preg_match('/srcset=["\']?([^\s"\']+)["\']?/', $img_tag, $srcset_match);
 
         $attributes['width'] = !empty($width_match[1]) ? (int)$width_match[1] : null;
         $attributes['height'] = !empty($height_match[1]) ? (int)$height_match[1] : null;
-        $attributes['data-modifier'] = !empty($modifier_match[1]) ? $modifier_match[1] : null;
+        // --- PERUBAHAN DIMULAI DI SINI ---
+        // Indeks diubah dari [1] menjadi [2] karena regex baru memiliki dua grup penangkapan.
+        // Grup pertama (1) menangkap tanda kutip itu sendiri, grup kedua (2) menangkap kontennya.
+        $attributes['data-modifier'] = !empty($modifier_match[2]) ? $modifier_match[2] : null;
+        // --- AKHIR DARI PERUBAHAN INDEKS ---
         $attributes['srcset'] = !empty($srcset_match[1]) ? $srcset_match[1] : null;
 
         return $attributes;
     }
+
+    // /**
+    //  * Ekstrak atribut dari tag gambar
+    //  */
+    // private function extract_image_attributes($img_tag)
+    // {
+    //     $attributes = [
+    //         'width' => null,
+    //         'height' => null,
+    //         'data-modifier' => null,
+    //         'srcset' => null
+    //     ];
+
+    //     preg_match('/width=["\']?(\d+)["\']?/', $img_tag, $width_match);
+    //     preg_match('/height=["\']?(\d+)["\']?/', $img_tag, $height_match);
+    //     preg_match('/data-modifier=["\']?([^\s"\']+)["\']?/', $img_tag, $modifier_match);
+    //     preg_match('/srcset=["\']?([^\s"\']+)["\']?/', $img_tag, $srcset_match);
+
+    //     $attributes['width'] = !empty($width_match[1]) ? (int)$width_match[1] : null;
+    //     $attributes['height'] = !empty($height_match[1]) ? (int)$height_match[1] : null;
+    //     $attributes['data-modifier'] = !empty($modifier_match[1]) ? $modifier_match[1] : null;
+    //     $attributes['srcset'] = !empty($srcset_match[1]) ? $srcset_match[1] : null;
+
+    //     return $attributes;
+    // }
 
 
     /**
@@ -326,4 +358,44 @@ class IWP_WP_Integration
         $cdn_option = isset($this->settings['cdn_option']) ? $this->settings['cdn_option'] : 'none';
         return $cdn_option !== 'none';
     }
+}
+
+/**
+ * Modifikasi metadata lampiran.
+ *
+ * @param array $metadata Metadata lampiran.
+ * @param int $attachment_id ID dari lampiran.
+ * @return array Metadata yang dimodifikasi.
+ */
+function iwp_offloader_modify_attachment_metadata($metadata, $attachment_id)
+{
+    $options = get_option(IWP_OFFLOADER_SETTINGS_KEY);
+
+    // Hanya proses jika offload ke R2 diaktifkan
+    if (!isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes') {
+        return $metadata;
+    }
+
+    // Pastikan `file` adalah kunci utama yang ada
+    if (isset($metadata['file'])) {
+        // Simpan hanya file utama
+        $main_file_path = $metadata['file'];
+
+        // Hapus semua varian ukuran dari metadata
+        if (isset($metadata['sizes'])) {
+            unset($metadata['sizes']);
+        }
+
+        // Atur ulang metadata untuk memastikan hanya file utama yang ada
+        $new_metadata = [
+            'file'      => $main_file_path,
+            'width'     => isset($metadata['width']) ? $metadata['width'] : null,
+            'height'    => isset($metadata['height']) ? $metadata['height'] : null,
+            'image_meta' => isset($metadata['image_meta']) ? $metadata['image_meta'] : []
+        ];
+
+        return $new_metadata;
+    }
+
+    return $metadata;
 }

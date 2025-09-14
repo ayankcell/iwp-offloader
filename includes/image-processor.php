@@ -1,4 +1,6 @@
 <?php
+// file: includes/image-processor.php
+
 // Pastikan file tidak diakses secara langsung
 if (!defined('ABSPATH')) {
     exit;
@@ -191,7 +193,11 @@ function iwp_offloader_accepts_webp()
 }
 
 /**
- * Mendapatkan URL R2 untuk gambar lokal
+ * Mendapatkan URL R2 untuk gambar lokal.
+ *
+ * @param string $url URL gambar lokal.
+ * @param array $settings Pengaturan plugin.
+ * @return string URL gambar di R2.
  */
 function iwp_offloader_get_r2_url($url, $settings = null)
 {
@@ -208,12 +214,33 @@ function iwp_offloader_get_r2_url($url, $settings = null)
     $uploads_dir = wp_get_upload_dir();
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
 
-    $relative_path = str_replace($base_upload_url, '', $url);
-    if (!empty($relative_path) && $relative_path !== $url) {
-        return rtrim($r2_prefixed_base_url, '/') . '/' . $relative_path;
+    // Perbaikan: Pastikan URL sudah dibersihkan dari nama file dengan dimensi.
+    $cleaned_url = iwp_offloader_remove_image_dimensions_from_url($url);
+
+    $relative_path = str_replace($base_upload_url, '', $cleaned_url);
+
+    // Jika URL adalah URL lokal, ubah ke URL R2
+    if (!empty($relative_path) && $relative_path !== $cleaned_url) {
+        return rtrim($r2_prefixed_base_url, '/') . '/' . ltrim($relative_path, '/');
+    }
+
+    // Jika URL sudah dari R2, bersihkan dari dimensi jika ada dan kembalikan.
+    if (!empty($r2_prefixed_base_url) && strpos($url, $r2_prefixed_base_url) !== false) {
+        return iwp_offloader_remove_image_dimensions_from_url($url);
     }
 
     return $url;
+}
+
+/**
+ * Fungsi pembantu untuk membersihkan URL dari dimensi gambar WordPress.
+ *
+ * @param string $url URL gambar.
+ * @return string URL yang sudah dibersihkan.
+ */
+function iwp_offloader_remove_image_dimensions_from_url($url)
+{
+    return preg_replace('/-\d+x\d+\.(jpg|jpeg|png|gif|webp)$/i', '.$1', $url);
 }
 
 /**
