@@ -27,6 +27,7 @@ class IWP_WP_Integration
         add_filter('wp_calculate_image_srcset', [$this, 'process_srcset'], 20, 5);
         add_filter('post_thumbnail_html', [$this, 'process_content_images'], 20);
         add_filter('render_block', [$this, 'process_render_block'], 20, 2);
+        add_filter('get_custom_logo', [$this, 'process_content_images'], 20);
 
         // Tambahkan action untuk DNS prefetch
         add_action('wp_head', [$this, 'add_dns_prefetch']);
