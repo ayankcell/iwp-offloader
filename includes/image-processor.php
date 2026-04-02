@@ -71,7 +71,8 @@ function iwp_offloader_wsrv_nl_handler($url, $width = null, $height = null, $dat
 
     $params = [
         'url' => $url,
-        'q'   => 85,
+        'q'   => 75,
+	'fit' => 'cover'
     ];
 
     if (iwp_offloader_accepts_webp()) {

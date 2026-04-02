@@ -121,23 +121,21 @@ class IWP_WP_Integration
 
         return $content;
     }
-
-    /**
+	
+	/**
      * Memproses blok Gutenberg.
+     * Dijalankan pada setiap render blok. Kita pastikan semua konten (termasuk yang bersarang) difilter.
      */
     public function process_render_block($block_content, $block)
     {
         if (!$this->should_process()) {
             return $block_content;
         }
-
-        if (isset($block['blockName']) && strpos($block['blockName'], 'image') !== false) {
-            $block_content = preg_replace_callback(
-                '/<img\s+[^>]*src=(["\'])(?P<url>.+?)\1[^>]*>/i',
-                [$this, 'process_image_match'],
-                $block_content
-            );
-        }
+       
+        // 1. Terapkan pemrosesan gambar utama Anda.
+        // Ini akan menangani semua tag <img> yang ada di dalam block_content,
+        // baik itu blok 'core/image', atau gambar di dalam blok 'core/group', dsb.
+        $block_content = $this->process_content_images($block_content);
 
         return $block_content;
     }
@@ -400,3 +398,43 @@ function iwp_offloader_modify_attachment_metadata($metadata, $attachment_id)
 
     return $metadata;
 }
+
+// ============================================================
+// Fallback ukuran gambar dari definisi global (jika file tidak ada)
+// ============================================================
+add_filter('wp_get_attachment_image_src', function ($image, $attachment_id, $size) {
+    // Jika width/height hasilnya 1x1 (tanda file ukuran ini tidak ada)
+    if ($image && intval($image[1]) === 1 && intval($image[2]) === 1) {
+
+        $target_width  = null;
+        $target_height = null;
+
+        // Jika $size adalah string (contoh: 'thumbnail', 'medium', 'large', dst)
+        if (is_string($size)) {
+            $target_width  = get_option("{$size}_size_w");
+            $target_height = get_option("{$size}_size_h");
+
+            // Cek juga kalau ada custom image size yang ditambahkan via add_image_size()
+            global $_wp_additional_image_sizes;
+            if (empty($target_width) && isset($_wp_additional_image_sizes[$size])) {
+                $target_width  = $_wp_additional_image_sizes[$size]['width'];
+                $target_height = $_wp_additional_image_sizes[$size]['height'];
+            }
+        }
+
+        // Jika ditemukan dari definisi global/custom
+        if ($target_width && $target_height) {
+            $image[1] = $target_width;
+            $image[2] = $target_height;
+        } else {
+            // fallback terakhir ke ukuran asli
+            $meta = wp_get_attachment_metadata($attachment_id);
+            if ($meta && isset($meta['width'], $meta['height'])) {
+                $image[1] = $meta['width'];
+                $image[2] = $meta['height'];
+            }
+        }
+    }
+
+    return $image;
+}, 10, 3);

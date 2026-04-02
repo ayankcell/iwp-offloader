@@ -27,6 +27,29 @@ function iwp_offloader_handle_upload($file)
         return $file;
     }
 
+    // FIX #1: Skip jika ini adalah proses instalasi/upgrade plugin atau theme.
+    // WordPress menggunakan filter yang sama untuk semua jenis upload,
+    // termasuk installer plugin/theme. Kita harus mengecualikannya agar
+    // installer tidak gagal karena file ZIP dihapus dari lokal.
+    $upload_action = isset($_REQUEST['action']) ? sanitize_text_field(wp_unslash($_REQUEST['action'])) : '';
+    $non_media_actions = [
+        'install-plugin',
+        'upgrade-plugin',
+        'upload-plugin',
+        'install-theme',
+        'upgrade-theme',
+        'upload-theme',
+    ];
+    if (in_array($upload_action, $non_media_actions, true)) {
+        return $file;
+    }
+
+    // FIX #2 & #3: Hanya proses tipe file media yang didukung.
+    // Fungsi ini sudah ada tapi sebelumnya tidak pernah dipanggil.
+    if (!iwp_offloader_should_upload_file($file)) {
+        return $file;
+    }
+
     $upload_dir = wp_get_upload_dir();
     $relative_path = substr($file['file'], strlen($upload_dir['basedir']) + 1);
     $object_key = iwp_offloader_get_object_key($relative_path, $options['r2_upload_path_prefix']);
@@ -50,7 +73,7 @@ function iwp_offloader_handle_upload($file)
         unlink($file['file']);
     }
 
-    // Set filter untuk mencegah pembuatan varian ukuran
+    // Set filter untuk mencegah pembuatan varian ukuran gambar di lokal
     add_filter('intermediate_image_sizes_advanced', 'iwp_offloader_remove_image_sizes');
 
     return $file;
@@ -150,8 +173,31 @@ function iwp_offloader_delete_file_from_r2($object_key, $options)
  */
 function iwp_offloader_should_upload_file($file)
 {
-    $image_types = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
-    return isset($file['type']) && in_array($file['type'], $image_types, true);
+    // FIX #3 (lanjutan): Diperluas untuk mencakup semua tipe media umum,
+    // bukan hanya gambar. File ZIP dan skrip tetap dikecualikan.
+    $allowed_types = [
+        // Gambar
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+        'image/avif',
+        // Dokumen
+        'application/pdf',
+        // Video
+        'video/mp4',
+        'video/webm',
+        'video/ogg',
+        'video/quicktime',
+        // Audio
+        'audio/mpeg',
+        'audio/ogg',
+        'audio/wav',
+        'audio/mp4',
+        'audio/webm',
+    ];
+    return isset($file['type']) && in_array($file['type'], $allowed_types, true);
 }
 
 /**
@@ -180,13 +226,16 @@ function iwp_offloader_upload_file($file_path, $object_key, $options)
 
     try {
         $s3Client = new S3Client($s3_client_args);
-        $result = $s3Client->putObject([
+        $s3Client->putObject([
             'Bucket'     => sanitize_text_field($options['r2_bucket']),
             'Key'        => $object_key,
             'SourceFile' => $file_path,
             'ACL'        => sanitize_text_field($options['r2_object_acl']),
         ]);
-        return isset($result['ObjectURL']);
+        // FIX #4: Cloudflare R2 tidak mengembalikan 'ObjectURL' dalam response
+        // putObject (berbeda dengan AWS S3 public bucket). Jika tidak ada exception
+        // yang dilempar, berarti upload berhasil.
+        return true;
     } catch (S3Exception $e) {
         error_log('IWP R2 Upload Error: ' . $e->getMessage());
         return false;
@@ -240,13 +289,14 @@ function iwp_offloader_migrate_to_r2_logic($page = 1, $limit = 10, $migration_ac
             $uploaded = iwp_offloader_upload_file($file_path, $object_key, $options);
 
             if ($uploaded) {
-                // Perbarui URL metadata
-                $new_url = iwp_offloader_get_r2_url($file_path, $options);
-                update_post_meta($attachment_id, '_wp_attached_file', $new_url);
-                update_post_meta($attachment_id, 'iwp_offloaded_to_r2', true);
+                // FIX #5: Simpan relative path (bukan URL penuh) di _wp_attached_file.
+                // WordPress mengharapkan nilai ini berupa path relatif dari folder uploads,
+                // contoh: '2024/01/foto.jpg', bukan 'https://r2.example.com/2024/01/foto.jpg'.
+                update_post_meta($attachment_id, '_wp_attached_file', $relative_path);
+                update_post_meta($attachment_id, 'iwp_offloaded_to_r2', '1');
 
                 // Hapus file lokal jika migrasi 'move'
-                if ($migration_action === 'move') {
+                if ($migration_action === 'move' && file_exists($file_path)) {
                     unlink($file_path);
                 }
 
@@ -286,7 +336,9 @@ function iwp_offloader_migrate_from_r2_logic($page = 1, $limit = 10, $migration_
         'meta_query'     => array(
             array(
                 'key'     => 'iwp_offloaded_to_r2',
-                'value'   => 'true',
+                // FIX #7: Nilai yang disimpan adalah '1' (bukan string 'true').
+                // WordPress menyimpan boolean true sebagai '1' di database.
+                'value'   => '1',
                 'compare' => '=',
             ),
         ),
@@ -304,19 +356,26 @@ function iwp_offloader_migrate_from_r2_logic($page = 1, $limit = 10, $migration_
         while ($media_query->have_posts()) {
             $media_query->the_post();
             $attachment_id = get_the_ID();
-            $r2_url = get_post_meta($attachment_id, '_wp_attached_file', true);
-            $relative_path = str_replace(trailingslashit($r2_prefixed_base_url), '', $r2_url);
+            // _wp_attached_file menyimpan relative path dari folder uploads (contoh: '2024/01/foto.jpg')
+            $relative_path = get_post_meta($attachment_id, '_wp_attached_file', true);
             $local_path = $uploads_dir['basedir'] . '/' . $relative_path;
 
             // Pastikan direktori lokal ada
             wp_mkdir_p(dirname($local_path));
 
-            // Unduh file dari R2
-            $downloaded = iwp_offloader_download_file($relative_path, $local_path, $options);
+            // FIX #8: Object key di R2 mungkin menggunakan prefix. Gunakan fungsi
+            // get_object_key() agar konsisten dengan cara file diupload.
+            $object_key = iwp_offloader_get_object_key($relative_path, $options['r2_upload_path_prefix']);
+
+            // Unduh file dari R2 menggunakan object key yang benar (dengan prefix jika ada)
+            $downloaded = iwp_offloader_download_file($object_key, $local_path, $options);
 
             if ($downloaded) {
-                // Perbarui URL metadata
-                update_post_meta($attachment_id, '_wp_attached_file', $local_path);
+                // FIX #6: Simpan relative path (bukan absolute path) di _wp_attached_file.
+                // WordPress mengharapkan nilai ini berupa path relatif dari folder uploads,
+                // contoh: '2024/01/foto.jpg', bukan '/var/www/html/wp-content/uploads/2024/01/foto.jpg'.
+                $relative_file = str_replace(trailingslashit($uploads_dir['basedir']), '', $local_path);
+                update_post_meta($attachment_id, '_wp_attached_file', $relative_file);
                 delete_post_meta($attachment_id, 'iwp_offloaded_to_r2');
 
                 // Hapus file dari R2 jika migrasi 'move'
