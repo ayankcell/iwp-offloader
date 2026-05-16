@@ -282,7 +282,6 @@ function iwp_offloader_migrate_to_r2_logic( $page = 1, $limit = 10, $migration_a
 
 			if ( $uploaded ) {
 				// Simpan relative path (bukan URL penuh) di _wp_attached_file.
-				// WordPress mengharapkan nilai ini berupa path relatif dari folder uploads.
 				update_post_meta( $attachment_id, '_wp_attached_file', $relative_path );
 				update_post_meta( $attachment_id, 'iwp_offloaded_to_r2', '1' );
 
@@ -300,11 +299,18 @@ function iwp_offloader_migrate_to_r2_logic( $page = 1, $limit = 10, $migration_a
 
 	wp_reset_postdata();
 
+	$total       = $media_query->found_posts;
+	$total_pages = $total > 0 ? (int) ceil( $total / $limit ) : 0;
+	$has_more    = ( $offset + $limit ) < $total;
+
 	return array(
-		'total'          => $media_query->found_posts,
-		'migrated_count' => $migrated_count,
-		'errors'         => $errors,
-		'has_more'       => ( $offset + $limit ) < $media_query->found_posts,
+		'total_files'     => $total,
+		'processed_count' => $migrated_count,
+		'failed_count'    => count( $errors ),
+		'next_page'       => $has_more ? ( $page + 1 ) : 0,
+		'total_pages'     => $total_pages,
+		'errors'          => $errors,
+		'message'         => sprintf( '%d dari %d berhasil diunggah ke R2.', $migrated_count, $migrated_count + count( $errors ) ),
 	);
 }
 
@@ -318,6 +324,11 @@ function iwp_offloader_migrate_to_r2_logic( $page = 1, $limit = 10, $migration_a
  */
 function iwp_offloader_migrate_from_r2_logic( $page = 1, $limit = 10, $migration_action = 'copy' ) {
 	$offset     = ( $page - 1 ) * $limit;
+
+	// Cari attachment yang ditandai offloaded ke R2.
+	// Ini mencakup:
+	// 1. File yang dimigrasikan via tombol "Migrasi ke R2" (meta iwp_offloaded_to_r2 = '1')
+	// 2. File yang diupload langsung via offload otomatis (ditandai di wp_generate_attachment_metadata)
 	$media_args = array(
 		'post_type'      => 'attachment',
 		'post_status'    => 'inherit',
@@ -337,8 +348,8 @@ function iwp_offloader_migrate_from_r2_logic( $page = 1, $limit = 10, $migration
 	$errors         = array();
 
 	if ( $media_query->have_posts() ) {
-		$options             = get_option( IWP_OFFLOADER_SETTINGS_KEY );
-		$uploads_dir         = wp_get_upload_dir();
+		$options     = get_option( IWP_OFFLOADER_SETTINGS_KEY );
+		$uploads_dir = wp_get_upload_dir();
 
 		while ( $media_query->have_posts() ) {
 			$media_query->the_post();
@@ -347,18 +358,23 @@ function iwp_offloader_migrate_from_r2_logic( $page = 1, $limit = 10, $migration
 			$relative_path = get_post_meta( $attachment_id, '_wp_attached_file', true );
 			$local_path    = $uploads_dir['basedir'] . '/' . $relative_path;
 
+			// Skip jika file lokal sudah ada (tidak perlu didownload ulang)
+			if ( file_exists( $local_path ) ) {
+				delete_post_meta( $attachment_id, 'iwp_offloaded_to_r2' );
+				$migrated_count++;
+				continue;
+			}
+
 			// Pastikan direktori lokal ada
 			wp_mkdir_p( dirname( $local_path ) );
 
-			// Object key di R2 mungkin menggunakan prefix. Gunakan fungsi
-			// get_object_key() agar konsisten dengan cara file diupload.
+			// Object key mungkin menggunakan prefix
 			$object_key = iwp_offloader_get_object_key( $relative_path, $options['r2_upload_path_prefix'] );
 
-			// Unduh file dari R2 menggunakan object key yang benar (dengan prefix jika ada)
+			// Unduh file dari R2
 			$downloaded = iwp_offloader_download_file( $object_key, $local_path, $options );
 
 			if ( $downloaded ) {
-				// Simpan relative path di _wp_attached_file setelah download berhasil.
 				$relative_file = str_replace( trailingslashit( $uploads_dir['basedir'] ), '', $local_path );
 				update_post_meta( $attachment_id, '_wp_attached_file', $relative_file );
 				delete_post_meta( $attachment_id, 'iwp_offloaded_to_r2' );
@@ -370,18 +386,25 @@ function iwp_offloader_migrate_from_r2_logic( $page = 1, $limit = 10, $migration
 
 				$migrated_count++;
 			} else {
-				$errors[] = 'Gagal memigrasi file: ' . basename( $relative_path );
+				$errors[] = 'Gagal mendownload file: ' . basename( $relative_path );
 			}
 		}
 	}
 
 	wp_reset_postdata();
 
+	$total       = $media_query->found_posts;
+	$total_pages = $total > 0 ? (int) ceil( $total / $limit ) : 0;
+	$has_more    = ( $offset + $limit ) < $total;
+
 	return array(
-		'total'          => $media_query->found_posts,
-		'migrated_count' => $migrated_count,
-		'errors'         => $errors,
-		'has_more'       => ( $offset + $limit ) < $media_query->found_posts,
+		'total_files'     => $total,
+		'processed_count' => $migrated_count,
+		'failed_count'    => count( $errors ),
+		'next_page'       => $has_more ? ( $page + 1 ) : 0,
+		'total_pages'     => $total_pages,
+		'errors'          => $errors,
+		'message'         => sprintf( '%d dari %d berhasil diunduh dari R2.', $migrated_count, $migrated_count + count( $errors ) ),
 	);
 }
 

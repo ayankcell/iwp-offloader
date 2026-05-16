@@ -366,37 +366,42 @@ class IWP_WP_Integration
  * @param int $attachment_id ID dari lampiran.
  * @return array Metadata yang dimodifikasi.
  */
-function iwp_offloader_modify_attachment_metadata($metadata, $attachment_id)
-{
-    $options = get_option(IWP_OFFLOADER_SETTINGS_KEY);
+function iwp_offloader_modify_attachment_metadata( $metadata, $attachment_id ) {
+	$options = get_option( IWP_OFFLOADER_SETTINGS_KEY );
 
-    // Hanya proses jika offload ke R2 diaktifkan
-    if (!isset($options['upload_to_r2']) || $options['upload_to_r2'] !== 'yes') {
-        return $metadata;
-    }
+	// Hanya proses jika offload ke R2 diaktifkan
+	if ( ! isset( $options['upload_to_r2'] ) || $options['upload_to_r2'] !== 'yes' ) {
+		return $metadata;
+	}
 
-    // Pastikan `file` adalah kunci utama yang ada
-    if (isset($metadata['file'])) {
-        // Simpan hanya file utama
-        $main_file_path = $metadata['file'];
+	if ( isset( $metadata['file'] ) ) {
+		$main_file_path = $metadata['file'];
 
-        // Hapus semua varian ukuran dari metadata
-        if (isset($metadata['sizes'])) {
-            unset($metadata['sizes']);
-        }
+		// Tandai attachment sebagai offloaded jika file lokal tidak ada.
+		// Ini menangani file yang diupload via iwp_offloader_handle_upload()
+		// yang langsung dikirim ke R2 dan dihapus dari lokal — sehingga
+		// fungsi "Migrasi dari R2" bisa menemukannya nanti.
+		$uploads_dir     = wp_get_upload_dir();
+		$local_file_path = trailingslashit( $uploads_dir['basedir'] ) . $main_file_path;
+		if ( ! file_exists( $local_file_path ) ) {
+			update_post_meta( $attachment_id, 'iwp_offloaded_to_r2', '1' );
+		}
 
-        // Atur ulang metadata untuk memastikan hanya file utama yang ada
-        $new_metadata = [
-            'file'      => $main_file_path,
-            'width'     => isset($metadata['width']) ? $metadata['width'] : null,
-            'height'    => isset($metadata['height']) ? $metadata['height'] : null,
-            'image_meta' => isset($metadata['image_meta']) ? $metadata['image_meta'] : []
-        ];
+		// Hapus semua varian ukuran dari metadata (file ada di R2, tidak lokal)
+		if ( isset( $metadata['sizes'] ) ) {
+			unset( $metadata['sizes'] );
+		}
 
-        return $new_metadata;
-    }
+		// Kembalikan metadata yang sudah dibersihkan
+		return array(
+			'file'       => $main_file_path,
+			'width'      => isset( $metadata['width'] ) ? $metadata['width'] : null,
+			'height'     => isset( $metadata['height'] ) ? $metadata['height'] : null,
+			'image_meta' => isset( $metadata['image_meta'] ) ? $metadata['image_meta'] : array(),
+		);
+	}
 
-    return $metadata;
+	return $metadata;
 }
 
 // ============================================================
