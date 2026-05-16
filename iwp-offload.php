@@ -20,14 +20,8 @@ define('IWP_OFFLOADER_PATH', plugin_dir_path(__FILE__));
 define('IWP_OFFLOADER_URL', plugin_dir_url(__FILE__));
 define('IWP_OFFLOADER_SETTINGS_KEY', 'iwp_offloader_settings');
 
-// Memuat file autoload Composer jika ada
-if (file_exists(IWP_OFFLOADER_PATH . 'vendor/autoload.php')) {
-    require_once IWP_OFFLOADER_PATH . 'vendor/autoload.php';
-} else {
-    add_action('admin_notices', function () {
-        echo '<div class="notice notice-error"><p><strong>IWP - IWakPeyek Offloader:</strong> AWS SDK for PHP tidak ditemukan. Pastikan Anda telah menginstalnya via Composer (<code>composer require aws/aws-sdk-php</code>) di direktori plugin.</p></div>';
-    });
-}
+// Muat custom S3 client (tidak butuh Composer/vendor)
+require_once IWP_OFFLOADER_PATH . 'includes/class-iwp-s3-client.php';
 
 // Memuat file-file yang diperlukan
 require_once IWP_OFFLOADER_PATH . 'includes/r2-uploader.php';
@@ -121,10 +115,6 @@ add_action('admin_enqueue_scripts', 'iwp_offloader_admin_scripts');
 function iwp_offloader_ajax_test_connection()
 {
     check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
-
-    if (!class_exists('Aws\S3\S3Client')) {
-        wp_send_json_error(array('message' => 'AWS SDK tidak ditemukan. Pastikan sudah terinstal dengan Composer.'));
-    }
 
     $posted_settings = isset($_POST['settings']) ? $_POST['settings'] : array();
     $options = array_merge(get_option(IWP_OFFLOADER_SETTINGS_KEY, array()), $posted_settings);
