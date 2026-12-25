@@ -1,5 +1,21 @@
 jQuery(document).ready(function ($) {
 
+    // Keep provider-specific controls visible without removing saved values.
+    function updateStorageProviderFields() {
+        var provider = $('select[name="iwp_offloader_settings[storage_provider]"]').val() || 'cloudflare_r2';
+        var isR2 = provider === 'cloudflare_r2';
+        $('#r2_object_acl').closest('tr').toggle(!isR2);
+        $('#r2_endpoint').closest('tr').find('.description').text(isR2
+            ? iwpOffloaderAdmin.strings.r2Endpoint
+            : iwpOffloaderAdmin.strings.s3Endpoint);
+        $('#r2_region').closest('tr').find('.description').text(isR2
+            ? iwpOffloaderAdmin.strings.r2Region
+            : iwpOffloaderAdmin.strings.s3Region);
+    }
+
+    $('select[name="iwp_offloader_settings[storage_provider]"]').on('change', updateStorageProviderFields);
+    updateStorageProviderFields();
+
     function getAjaxMessage(response) {
         if (response.data && response.data.message) {
             return String(response.data.message);

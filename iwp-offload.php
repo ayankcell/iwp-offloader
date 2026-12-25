@@ -43,6 +43,10 @@ function iwp_offloader_sanitize_settings($input)
 {
     $input = is_array($input) ? $input : array();
     $sanitized = array();
+    if (isset($input['storage_provider']) && is_scalar($input['storage_provider'])) {
+        $provider = sanitize_key((string) $input['storage_provider']);
+        $sanitized['storage_provider'] = in_array($provider, array('cloudflare_r2', 's3_compatible'), true) ? $provider : 'cloudflare_r2';
+    }
     $text_fields = array(
         'r2_bucket',
         'r2_access_key',
@@ -112,6 +116,7 @@ require_once IWP_OFFLOADER_PATH . 'includes/wp-integration.php';
 function iwp_offloader_activate()
 {
     $default_settings = array(
+        'storage_provider'      => 'cloudflare_r2',
         'r2_endpoint'           => '',
         'r2_bucket'             => '',
         'r2_access_key'         => '',
@@ -177,6 +182,10 @@ function iwp_offloader_admin_scripts($hook)
                     'progress'          => __('Processing page %1$s of %2$s — Total: %3$s, Migrated: %4$s, Skipped: %5$s, Failed: %6$s', 'iwp-offloader'),
                     'complete'          => __('Migration complete. Total: %1$s, Migrated: %2$s, Skipped: %3$s, Failed: %4$s', 'iwp-offloader'),
                     'timeout'           => __('The request timed out because the server took too long to respond.', 'iwp-offloader'),
+                    'r2Endpoint'        => __('Cloudflare R2 uses an account-specific endpoint. Other providers use the S3 API endpoint they supply.', 'iwp-offloader'),
+                    's3Endpoint'        => __('Enter the S3 API endpoint supplied by your storage provider.', 'iwp-offloader'),
+                    'r2Region'          => __('Signing region for the S3 API. Cloudflare R2 generally uses "auto".', 'iwp-offloader'),
+                    's3Region'          => __('Enter the signing region specified by your storage provider.', 'iwp-offloader'),
                 ),
             )
         );

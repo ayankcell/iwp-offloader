@@ -86,6 +86,87 @@ msgstr "Prefix folder opsional untuk objek media di dalam bucket."
 msgid "Object ACL"
 msgstr "ACL Objek"
 
+msgid "Object Storage Settings"
+msgstr "Pengaturan Object Storage"
+
+msgid "Storage Provider"
+msgstr "Penyedia Storage"
+
+msgid "Cloudflare R2"
+msgstr "Cloudflare R2"
+
+msgid "Other S3-compatible storage"
+msgstr "Object storage lain yang kompatibel dengan S3"
+
+msgid "Choose a provider preset. Shared connection fields remain available for both options."
+msgstr "Pilih preset penyedia. Kolom koneksi yang sama tersedia untuk kedua opsi."
+
+msgid "Enable Media Offloading"
+msgstr "Aktifkan Offload Media"
+
+msgid "Storage Endpoint"
+msgstr "Endpoint Storage"
+
+msgid "Cloudflare R2 uses an account-specific endpoint. Other providers use the S3 API endpoint they supply."
+msgstr "Cloudflare R2 menggunakan endpoint khusus akun. Penyedia lain menggunakan endpoint API S3 yang mereka berikan."
+
+msgid "Enter the S3 API endpoint supplied by your storage provider."
+msgstr "Masukkan endpoint API S3 yang diberikan penyedia storage Anda."
+
+msgid "Bucket Name"
+msgstr "Nama Bucket"
+
+msgid "Name of the bucket that stores offloaded media."
+msgstr "Nama bucket untuk menyimpan media yang di-offload."
+
+msgid "Access Key ID provided by your storage service."
+msgstr "Access Key ID yang diberikan layanan storage Anda."
+
+msgid "Secret Access Key provided by your storage service."
+msgstr "Secret Access Key yang diberikan layanan storage Anda."
+
+msgid "Public Base URL"
+msgstr "URL Dasar Publik"
+
+msgid "Public URL for the bucket root or CDN. This is separate from the API endpoint. Do not include the key prefix; the plugin adds it automatically."
+msgstr "URL publik untuk root bucket atau CDN. URL ini terpisah dari endpoint API. Jangan sertakan prefix key; plugin akan menambahkannya otomatis."
+
+msgid "Region"
+msgstr "Region"
+
+msgid "Signing region for the S3 API. Cloudflare R2 generally uses \"auto\"; other providers specify a region."
+msgstr "Region untuk penandatanganan API S3. Cloudflare R2 umumnya menggunakan \"auto\"; penyedia lain menentukan region masing-masing."
+
+msgid "Signing region for the S3 API. Cloudflare R2 generally uses \"auto\"."
+msgstr "Region untuk penandatanganan API S3. Cloudflare R2 umumnya menggunakan \"auto\"."
+
+msgid "Enter the signing region specified by your storage provider."
+msgstr "Masukkan region penandatanganan yang ditentukan penyedia storage Anda."
+
+msgid "Object Key Prefix"
+msgstr "Prefix Key Objek"
+
+msgid "Object ACL (Advanced)"
+msgstr "ACL Objek (Lanjutan)"
+
+msgid "Do not send an ACL header (recommended)"
+msgstr "Jangan kirim header ACL (disarankan)"
+
+msgid "R2 does not support S3 ACL headers. This setting is only used with other S3-compatible providers."
+msgstr "R2 tidak mendukung header ACL S3. Pengaturan ini hanya digunakan untuk penyedia lain yang kompatibel dengan S3."
+
+msgid "Migrate to Storage"
+msgstr "Migrasikan ke Storage"
+
+msgid "Restore from Storage"
+msgstr "Pulihkan dari Storage"
+
+msgid "Start Migration to Storage"
+msgstr "Mulai Migrasi ke Storage"
+
+msgid "Start Restore from Storage"
+msgstr "Mulai Pemulihan dari Storage"
+
 msgid "Private"
 msgstr "Private"
 

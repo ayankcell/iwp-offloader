@@ -32,9 +32,25 @@ function iwp_offloader_settings_init()
 
     add_settings_section(
         'iwp_offloader_section_general', // ID section
-        __('Cloudflare R2 Settings', 'iwp-offloader'),
+        __('Object Storage Settings', 'iwp-offloader'),
         'iwp_offloader_section_general_callback', // Callback that renders the section description.
         'iwp-offloader'
+    );
+
+    add_settings_field(
+        'storage_provider',
+        __('Storage Provider', 'iwp-offloader'),
+        'iwp_offloader_select_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_general',
+        array(
+            'name' => 'storage_provider',
+            'options' => array(
+                'cloudflare_r2' => __('Cloudflare R2', 'iwp-offloader'),
+                's3_compatible' => __('Other S3-compatible storage', 'iwp-offloader'),
+            ),
+            'description' => __('Choose a provider preset. Shared connection fields remain available for both options.', 'iwp-offloader'),
+        )
     );
 
     add_settings_field(
@@ -55,7 +71,7 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'upload_to_r2',
-        __('Enable R2 Offloading', 'iwp-offloader'),
+        __('Enable Media Offloading', 'iwp-offloader'),
         'iwp_offloader_toggle_upload_callback',
         'iwp-offloader',
         'iwp_offloader_section_general'
@@ -63,27 +79,27 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'r2_endpoint',
-        'Endpoint R2',
+        __('Storage Endpoint', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_endpoint',
-            'placeholder' => __('Example: https://<ACCOUNT_ID>.r2.cloudflarestorage.com', 'iwp-offloader'),
-            'description' => __('Your Cloudflare R2 endpoint.', 'iwp-offloader')
+            'placeholder' => 'https://<ACCOUNT_ID>.r2.cloudflarestorage.com',
+            'description' => __('Cloudflare R2 uses an account-specific endpoint. Other providers use the S3 API endpoint they supply.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_bucket',
-        __('R2 Bucket Name', 'iwp-offloader'),
+        __('Bucket Name', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_bucket',
             'placeholder' => __('Example: my-bucket', 'iwp-offloader'),
-            'description' => __('Your R2 bucket name.', 'iwp-offloader')
+            'description' => __('Name of the bucket that stores offloaded media.', 'iwp-offloader')
         )
     );
 
@@ -96,7 +112,7 @@ function iwp_offloader_settings_init()
         array(
             'name'        => 'r2_access_key',
             'placeholder' => __('Example: 0123456789abcdef', 'iwp-offloader'),
-            'description' => __('Access Key ID from your R2 credentials.', 'iwp-offloader')
+            'description' => __('Access Key ID provided by your storage service.', 'iwp-offloader')
         )
     );
 
@@ -109,39 +125,39 @@ function iwp_offloader_settings_init()
         array(
             'name'        => 'r2_secret_key',
             'placeholder' => __('Enter your secret access key', 'iwp-offloader'),
-            'description' => __('Secret Access Key from your R2 credentials.', 'iwp-offloader')
+            'description' => __('Secret Access Key provided by your storage service.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_bucket_url',
-        __('R2 Public Bucket URL', 'iwp-offloader'),
+        __('Public Base URL', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_bucket_url',
             'placeholder' => __('Example: https://media.example.com', 'iwp-offloader'),
-            'description' => __('Public URL for the bucket root, such as a custom domain or an R2.dev public URL. Do not include the key prefix here; the plugin adds it automatically.', 'iwp-offloader')
+            'description' => __('Public URL for the bucket root or CDN. This is separate from the API endpoint. Do not include the key prefix; the plugin adds it automatically.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_region',
-        __('R2 Region', 'iwp-offloader'),
+        __('Region', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_region',
-            'placeholder' => __('Example: auto', 'iwp-offloader'),
-            'description' => __('Region for your storage service. Cloudflare R2 generally uses "auto".', 'iwp-offloader')
+            'placeholder' => 'auto',
+            'description' => __('Signing region for the S3 API. Cloudflare R2 generally uses "auto"; other providers specify a region.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_upload_path_prefix',
-        __('R2 Key Prefix', 'iwp-offloader'),
+        __('Object Key Prefix', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
@@ -154,18 +170,18 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'r2_object_acl',
-        __('Object ACL', 'iwp-offloader'),
+        __('Object ACL (Advanced)', 'iwp-offloader'),
         'iwp_offloader_select_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_object_acl',
             'options'     => array(
-                'none'       => __('Do not send an ACL header (recommended for R2)', 'iwp-offloader'),
+                'none'       => __('Do not send an ACL header (recommended)', 'iwp-offloader'),
                 'private'    => __('Private', 'iwp-offloader'),
                 'public-read' => __('Public Read', 'iwp-offloader'),
             ),
-            'description' => __('Cloudflare R2 does not support S3 ACL headers. Leave this set to no ACL for R2; other S3-compatible services may support these options.', 'iwp-offloader')
+            'description' => __('R2 does not support S3 ACL headers. This setting is only used with other S3-compatible providers.', 'iwp-offloader')
         )
     );
 
@@ -215,7 +231,7 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'migrate_to_r2_button',
-        __('Migrate to R2', 'iwp-offloader'),
+        __('Migrate to Storage', 'iwp-offloader'),
         'iwp_offloader_migrate_to_r2_button_callback',
         'iwp-offloader',
         'iwp_offloader_section_migration'
@@ -223,7 +239,7 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'migrate_from_r2_button',
-        __('Migrate from R2', 'iwp-offloader'),
+        __('Restore from Storage', 'iwp-offloader'),
         'iwp_offloader_migrate_from_r2_button_callback',
         'iwp-offloader',
         'iwp_offloader_section_migration'
@@ -319,7 +335,11 @@ function iwp_offloader_select_callback($args)
     $name = isset($args['name']) ? $args['name'] : '';
     $field_options = isset($args['options']) ? $args['options'] : array();
     $description = isset($args['description']) ? $args['description'] : '';
-    $selected_value = isset($options[$name]) ? $options[$name] : ('admin_language' === $name ? 'en_US' : '');
+    $defaults = array(
+        'admin_language'   => 'en_US',
+        'storage_provider' => 'cloudflare_r2',
+    );
+    $selected_value = isset($options[$name]) ? $options[$name] : (isset($defaults[$name]) ? $defaults[$name] : '');
 ?>
     <select name="iwp_offloader_settings[<?php echo esc_attr($name); ?>]">
         <?php foreach ($field_options as $value => $label) : ?>
@@ -388,7 +408,7 @@ function iwp_offloader_migrate_to_r2_button_callback()
     </label>
 
     <button id="iwp-offloader-migrate-to-r2" class="button button-primary" style="margin-top: 10px;">
-        <?php echo esc_html__('Start Migration to R2', 'iwp-offloader'); ?>
+        <?php echo esc_html__('Start Migration to Storage', 'iwp-offloader'); ?>
     </button>
     <div id="iwp-offloader-migration-to-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
@@ -413,7 +433,7 @@ function iwp_offloader_migrate_from_r2_button_callback()
     </label>
 
     <button id="iwp-offloader-migrate-from-r2" class="button button-secondary" style="margin-top: 10px; background-color: #e0e0e0;">
-        <?php echo esc_html__('Start Restore from R2', 'iwp-offloader'); ?>
+        <?php echo esc_html__('Start Restore from Storage', 'iwp-offloader'); ?>
     </button>
     <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
