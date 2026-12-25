@@ -1,5 +1,5 @@
 <?php
-// Pastikan file tidak diakses secara langsung
+// Prevent direct access.
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -17,11 +17,11 @@ class IWP_WP_Integration
 
     public function init()
     {
-        // Prioritas filter diatur lebih rendah (default 10) agar filter CDN di `the_content` (prioritas 20) berjalan setelahnya
+        // Run attachment URL filters before the content CDN filters.
         add_filter('wp_get_attachment_url', [$this, 'filter_attachment_url'], 10, 2);
         add_filter('wp_get_attachment_image_src', [$this, 'filter_attachment_image_src'], 10, 4);
 
-        // Filter `the_content` dengan prioritas 20 untuk memanipulasi tag `<img>`
+        // Process image tags in rendered content at priority 20.
         add_filter('the_content', [$this, 'process_content_images'], 20);
         add_filter('widget_text', [$this, 'process_content_images'], 20);
         add_filter('wp_calculate_image_srcset', [$this, 'process_srcset'], 20, 5);
@@ -29,17 +29,17 @@ class IWP_WP_Integration
         add_filter('render_block', [$this, 'process_render_block'], 20, 2);
         add_filter('get_custom_logo', [$this, 'process_content_images'], 20);
 
-        // Tambahkan action untuk DNS prefetch
+        // Add DNS prefetch and preconnect hints for the active image host.
         add_action('wp_head', [$this, 'add_dns_prefetch']);
     }
 
     /**
-     * Memproses URL lampiran.
+     * Process an attachment URL.
      */
     public function filter_attachment_url($url, $attachment_id)
     {
-        // Hanya proses jika offload ke R2 aktif dan ini bukan dari filter lain yang sudah berjalan
-        if ($this->processing || !$this->should_process_offload()) {
+        // Process only when offloading is enabled and no recursive filter is running.
+        if ($this->processing || '1' !== get_post_meta($attachment_id, 'iwp_offloaded_to_r2', true)) {
             return $url;
         }
 
@@ -52,7 +52,7 @@ class IWP_WP_Integration
     }
 
     /**
-     * Memproses array src gambar lampiran.
+     * Process an attachment image source array.
      */
     public function filter_attachment_image_src($image, $attachment_id, $size, $icon)
     {
@@ -60,19 +60,22 @@ class IWP_WP_Integration
             return $image;
         }
 
-        $processed_url = $image[0];
-
-        // Perbaikan: Selalu gunakan URL R2 jika offload aktif.
-        if ($this->should_process_offload()) {
-            $processed_url = iwp_offloader_get_r2_url($image[0], $this->settings);
+        // Apply the same storage and CDN rules to template-generated images.
+        if ($this->should_process() || '1' === get_post_meta($attachment_id, 'iwp_offloaded_to_r2', true)) {
+            $image[0] = iwp_offloader_process_image_url(
+                $image[0],
+                isset($image[1]) ? $image[1] : null,
+                isset($image[2]) ? $image[2] : null,
+                array(),
+                $this->settings
+            );
         }
 
-        $image[0] = $processed_url;
         return $image;
     }
 
     /**
-     * Memproses atribut srcset.
+     * Process the image srcset sources.
      */
     public function process_srcset($sources, $size_array, $image_src, $image_meta, $attachment_id)
     {
@@ -86,11 +89,11 @@ class IWP_WP_Integration
             $descriptor = $source['descriptor'];
             $width = isset($source['value']) ? $source['value'] : null;
 
-            // Proses URL dengan CDN
+            // Rewrite this source through the configured image service.
             $processed_url = iwp_offloader_process_image_url(
                 $url,
                 $width,
-                null, // Tinggi tidak diperlukan untuk srcset
+                null, // Srcset width descriptors do not require a height.
                 [],
                 $this->settings
             );
@@ -105,7 +108,7 @@ class IWP_WP_Integration
     }
 
     /**
-     * Memproses tag <img> di dalam konten, widget, dan thumbnail.
+     * Process <img> tags in content, widgets, and thumbnails.
      */
     public function process_content_images($content)
     {
@@ -114,7 +117,7 @@ class IWP_WP_Integration
         }
 
         $content = preg_replace_callback(
-            '/<img\s+[^>]*src=(["\'])(?P<url>.+?)\1[^>]*>/i',
+            '/<img\s+[^>]*(?<![\w:-])src=(["\'])(?P<url>.+?)\1[^>]*>/i',
             [$this, 'process_image_match'],
             $content
         );
@@ -123,8 +126,7 @@ class IWP_WP_Integration
     }
 	
 	/**
-     * Memproses blok Gutenberg.
-     * Dijalankan pada setiap render blok. Kita pastikan semua konten (termasuk yang bersarang) difilter.
+     * Process rendered Gutenberg blocks, including nested block content.
      */
     public function process_render_block($block_content, $block)
     {
@@ -132,16 +134,14 @@ class IWP_WP_Integration
             return $block_content;
         }
        
-        // 1. Terapkan pemrosesan gambar utama Anda.
-        // Ini akan menangani semua tag <img> yang ada di dalam block_content,
-        // baik itu blok 'core/image', atau gambar di dalam blok 'core/group', dsb.
+        // Process every image tag in the rendered block content.
         $block_content = $this->process_content_images($block_content);
 
         return $block_content;
     }
 
     /**
-     * Callback untuk pemrosesan tag <img> dari regex.
+     * Process a matching image tag.
      */
     private function process_image_match($matches)
     {
@@ -152,11 +152,11 @@ class IWP_WP_Integration
             return $img_tag;
         }
 
-        // Ekstrak atribut width, height, dan data-modifier
+        // Extract width, height, and data-modifier attributes.
         $attributes = $this->extract_image_attributes($img_tag);
         $data_modifier = iwp_offloader_parse_data_modifier($attributes['data-modifier']);
 
-        // Proses URL
+        // Process the image URL.
         $processed_url = iwp_offloader_process_image_url(
             $image_url,
             $attributes['width'],
@@ -165,14 +165,14 @@ class IWP_WP_Integration
             $this->settings
         );
 
-        // Ganti URL dan srcset di tag HTML jika diperlukan
+        // Replace the URL and srcset when the processed URL has changed.
         if ($processed_url && $processed_url !== $image_url) {
-            $img_tag = str_replace($image_url, $processed_url, $img_tag);
+            $img_tag = str_replace($image_url, esc_url($processed_url), $img_tag);
 
             if (isset($attributes['srcset'])) {
                 $new_srcset = $this->process_srcset_string($attributes['srcset']);
                 if ($new_srcset) {
-                    $img_tag = preg_replace('/srcset=(["\']).*?\1/', 'srcset="' . esc_attr($new_srcset) . '"', $img_tag);
+                    $img_tag = preg_replace('/(?<![\w:-])srcset=(["\']).*?\1/i', 'srcset="' . esc_attr($new_srcset) . '"', $img_tag);
                 }
             }
         }
@@ -180,7 +180,7 @@ class IWP_WP_Integration
     }
 
     /**
-     * Ekstrak atribut dari tag gambar
+     * Extract supported attributes from an image tag.
      */
     private function extract_image_attributes($img_tag)
     {
@@ -191,54 +191,23 @@ class IWP_WP_Integration
             'srcset' => null
         ];
 
-        preg_match('/width=["\']?(\d+)["\']?/', $img_tag, $width_match);
-        preg_match('/height=["\']?(\d+)["\']?/', $img_tag, $height_match);
-        // --- PERUBAHAN DIMULAI DI SINI ---
-        // Regex diperbaiki untuk menangkap semua konten di antara tanda kutip pembuka dan penutup yang cocok.
-        preg_match('/data-modifier=(["\'])(.*?)\1/', $img_tag, $modifier_match);
-        // --- AKHIR DARI PERUBAHAN REGEX ---
-        preg_match('/srcset=["\']?([^\s"\']+)["\']?/', $img_tag, $srcset_match);
+        preg_match('/(?<![\w:-])width=["\']?(\d+)["\']?/i', $img_tag, $width_match);
+        preg_match('/(?<![\w:-])height=["\']?(\d+)["\']?/i', $img_tag, $height_match);
+        // Match modifier values between a matching pair of quotes.
+        preg_match('/(?<![\w:-])data-modifier=(["\'])(.*?)\1/i', $img_tag, $modifier_match);
+        preg_match('/(?<![\\w:-])srcset=(["\'])(.*?)\\1/i', $img_tag, $srcset_match);
 
         $attributes['width'] = !empty($width_match[1]) ? (int)$width_match[1] : null;
         $attributes['height'] = !empty($height_match[1]) ? (int)$height_match[1] : null;
-        // --- PERUBAHAN DIMULAI DI SINI ---
-        // Indeks diubah dari [1] menjadi [2] karena regex baru memiliki dua grup penangkapan.
-        // Grup pertama (1) menangkap tanda kutip itu sendiri, grup kedua (2) menangkap kontennya.
+        // Capture group 2 contains the modifier value; group 1 contains its quote.
         $attributes['data-modifier'] = !empty($modifier_match[2]) ? $modifier_match[2] : null;
-        // --- AKHIR DARI PERUBAHAN INDEKS ---
-        $attributes['srcset'] = !empty($srcset_match[1]) ? $srcset_match[1] : null;
+        $attributes['srcset'] = isset($srcset_match[2]) && '' !== $srcset_match[2] ? $srcset_match[2] : null;
 
         return $attributes;
     }
 
-    // /**
-    //  * Ekstrak atribut dari tag gambar
-    //  */
-    // private function extract_image_attributes($img_tag)
-    // {
-    //     $attributes = [
-    //         'width' => null,
-    //         'height' => null,
-    //         'data-modifier' => null,
-    //         'srcset' => null
-    //     ];
-
-    //     preg_match('/width=["\']?(\d+)["\']?/', $img_tag, $width_match);
-    //     preg_match('/height=["\']?(\d+)["\']?/', $img_tag, $height_match);
-    //     preg_match('/data-modifier=["\']?([^\s"\']+)["\']?/', $img_tag, $modifier_match);
-    //     preg_match('/srcset=["\']?([^\s"\']+)["\']?/', $img_tag, $srcset_match);
-
-    //     $attributes['width'] = !empty($width_match[1]) ? (int)$width_match[1] : null;
-    //     $attributes['height'] = !empty($height_match[1]) ? (int)$height_match[1] : null;
-    //     $attributes['data-modifier'] = !empty($modifier_match[1]) ? $modifier_match[1] : null;
-    //     $attributes['srcset'] = !empty($srcset_match[1]) ? $srcset_match[1] : null;
-
-    //     return $attributes;
-    // }
-
-
     /**
-     * Memproses string srcset dari tag HTML.
+     * Process a srcset string from an HTML image tag.
      */
     private function process_srcset_string($srcset)
     {
@@ -282,7 +251,7 @@ class IWP_WP_Integration
     }
 
     /**
-     * Menambahkan link DNS prefetch.
+     * Add preconnect hints for the active image host.
      */
     public function add_dns_prefetch()
     {
@@ -290,7 +259,7 @@ class IWP_WP_Integration
         $cdn_option = isset($this->settings['cdn_option']) ? $this->settings['cdn_option'] : 'none';
         $upload_to_r2_active = isset($this->settings['upload_to_r2']) && $this->settings['upload_to_r2'] === 'yes';
 
-        // Logika 1: Jika offload R2 aktif dan CDN nonaktif, prefetch domain R2.
+        // Prefetch the bucket domain when offloading is active without a CDN.
         if ($upload_to_r2_active && $cdn_option === 'none') {
             $r2_bucket_url = isset($this->settings['r2_bucket_url']) ? $this->settings['r2_bucket_url'] : '';
             if (!empty($r2_bucket_url)) {
@@ -300,13 +269,13 @@ class IWP_WP_Integration
                 }
             }
         }
-        // Logika 2: Jika CDN WP.com aktif
+        // Add the WordPress.com CDN hosts when that CDN is active.
         elseif ($cdn_option === 'wpcom') {
             for ($i = 0; $i <= 3; $i++) {
                 $links_to_prefetch[] = 'i' . $i . '.wp.com';
             }
         }
-        // Logika 3: Jika CDN wsrv.nl aktif
+        // Add the wsrv.nl host when that CDN is active.
         elseif ($cdn_option === 'wsrv_nl') {
             $links_to_prefetch[] = 'wsrv.nl';
         }
@@ -323,7 +292,7 @@ class IWP_WP_Integration
     }
 
     /**
-     * Cek apakah URL sudah diproses oleh CDN
+     * Check whether a URL has already been rewritten through a CDN.
      */
     private function is_already_processed($url)
     {
@@ -331,26 +300,38 @@ class IWP_WP_Integration
     }
 
     /**
-     * Cek apakah plugin harus melakukan proses offload atau CDN.
+     * Check whether the plugin should process offloading or CDN URLs.
      */
     private function should_process()
     {
         $upload_to_r2_active = isset($this->settings['upload_to_r2']) && $this->settings['upload_to_r2'] === 'yes';
         $cdn_option = isset($this->settings['cdn_option']) ? $this->settings['cdn_option'] : 'none';
 
-        return $upload_to_r2_active || $cdn_option !== 'none';
+        if ($upload_to_r2_active || $cdn_option !== 'none') {
+            return true;
+        }
+
+        static $has_offloaded_media = null;
+        if (null === $has_offloaded_media) {
+            $offloaded_ids = get_posts(array(
+                'post_type'              => 'attachment',
+                'post_status'            => 'inherit',
+                'posts_per_page'         => 1,
+                'fields'                 => 'ids',
+                'meta_key'               => 'iwp_offloaded_to_r2',
+                'meta_value'             => '1',
+                'no_found_rows'          => true,
+                'update_post_meta_cache' => false,
+                'update_post_term_cache' => false,
+            ));
+            $has_offloaded_media = !empty($offloaded_ids);
+        }
+
+        return $has_offloaded_media;
     }
 
     /**
-     * Cek apakah proses offload harus berjalan.
-     */
-    private function should_process_offload()
-    {
-        return isset($this->settings['upload_to_r2']) && $this->settings['upload_to_r2'] === 'yes';
-    }
-
-    /**
-     * Cek apakah proses CDN harus berjalan.
+     * Check whether CDN URL rewriting is enabled.
      */
     private function should_process_cdn()
     {
@@ -360,16 +341,16 @@ class IWP_WP_Integration
 }
 
 /**
- * Modifikasi metadata lampiran.
+ * Update attachment metadata after an upload.
  *
- * @param array $metadata Metadata lampiran.
- * @param int $attachment_id ID dari lampiran.
- * @return array Metadata yang dimodifikasi.
+ * @param array $metadata      Attachment metadata.
+ * @param int   $attachment_id Attachment ID.
+ * @return array Updated attachment metadata.
  */
 function iwp_offloader_modify_attachment_metadata( $metadata, $attachment_id ) {
 	$options = get_option( IWP_OFFLOADER_SETTINGS_KEY );
 
-	// Hanya proses jika offload ke R2 diaktifkan
+	// Process metadata only when R2 offloading is enabled.
 	if ( ! isset( $options['upload_to_r2'] ) || $options['upload_to_r2'] !== 'yes' ) {
 		return $metadata;
 	}
@@ -377,22 +358,32 @@ function iwp_offloader_modify_attachment_metadata( $metadata, $attachment_id ) {
 	if ( isset( $metadata['file'] ) ) {
 		$main_file_path = $metadata['file'];
 
-		// Tandai attachment sebagai offloaded jika file lokal tidak ada.
-		// Ini menangani file yang diupload via iwp_offloader_handle_upload()
-		// yang langsung dikirim ke R2 dan dihapus dari lokal — sehingga
-		// fungsi "Migrasi dari R2" bisa menemukannya nanti.
+		// Track uploads sent directly to R2 so the restore migration can find them.
 		$uploads_dir     = wp_get_upload_dir();
 		$local_file_path = trailingslashit( $uploads_dir['basedir'] ) . $main_file_path;
-		if ( ! file_exists( $local_file_path ) ) {
+		$uploaded_in_this_request = isset( $GLOBALS['iwp_offloader_uploaded_files'][ $local_file_path ] );
+		$is_offloaded = $uploaded_in_this_request
+			|| '1' === get_post_meta( $attachment_id, 'iwp_offloaded_to_r2', true );
+		if ( ! $is_offloaded ) {
+			return $metadata;
+		}
+
+		if ( $uploaded_in_this_request ) {
 			update_post_meta( $attachment_id, 'iwp_offloaded_to_r2', '1' );
 		}
 
-		// Hapus semua varian ukuran dari metadata (file ada di R2, tidak lokal)
+		// Remove image size variants from metadata because those files are not local.
 		if ( isset( $metadata['sizes'] ) ) {
 			unset( $metadata['sizes'] );
 		}
 
-		// Kembalikan metadata yang sudah dibersihkan
+		// Delete a newly offloaded source only after WordPress has read its metadata.
+		if ( $uploaded_in_this_request && file_exists( $local_file_path ) ) {
+			wp_delete_file( $local_file_path );
+			unset( $GLOBALS['iwp_offloader_uploaded_files'][ $local_file_path ] );
+		}
+
+		// Return the metadata without unavailable local image sizes.
 		return array(
 			'file'       => $main_file_path,
 			'width'      => isset( $metadata['width'] ) ? $metadata['width'] : null,
@@ -405,21 +396,21 @@ function iwp_offloader_modify_attachment_metadata( $metadata, $attachment_id ) {
 }
 
 // ============================================================
-// Fallback ukuran gambar dari definisi global (jika file tidak ada)
+// Fall back to registered image dimensions when local image files are absent.
 // ============================================================
 add_filter('wp_get_attachment_image_src', function ($image, $attachment_id, $size) {
-    // Jika width/height hasilnya 1x1 (tanda file ukuran ini tidak ada)
+    // WordPress returns 1x1 dimensions when the requested image size is missing.
     if ($image && intval($image[1]) === 1 && intval($image[2]) === 1) {
 
         $target_width  = null;
         $target_height = null;
 
-        // Jika $size adalah string (contoh: 'thumbnail', 'medium', 'large', dst)
+        // Resolve named sizes such as thumbnail, medium, or large.
         if (is_string($size)) {
             $target_width  = get_option("{$size}_size_w");
             $target_height = get_option("{$size}_size_h");
 
-            // Cek juga kalau ada custom image size yang ditambahkan via add_image_size()
+            // Also check custom image sizes registered with add_image_size().
             global $_wp_additional_image_sizes;
             if (empty($target_width) && isset($_wp_additional_image_sizes[$size])) {
                 $target_width  = $_wp_additional_image_sizes[$size]['width'];
@@ -427,12 +418,12 @@ add_filter('wp_get_attachment_image_src', function ($image, $attachment_id, $siz
             }
         }
 
-        // Jika ditemukan dari definisi global/custom
+        // Use dimensions from the registered size definition when available.
         if ($target_width && $target_height) {
             $image[1] = $target_width;
             $image[2] = $target_height;
         } else {
-            // fallback terakhir ke ukuran asli
+            // Fall back to the original image dimensions.
             $meta = wp_get_attachment_metadata($attachment_id);
             if ($meta && isset($meta['width'], $meta['height'])) {
                 $image[1] = $meta['width'];
