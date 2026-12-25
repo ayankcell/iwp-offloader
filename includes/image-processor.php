@@ -1,21 +1,20 @@
 <?php
-// file: includes/image-processor.php
+// Image URL processing and CDN integration.
 
-// Pastikan file tidak diakses secara langsung
+// Prevent direct access.
 if (!defined('ABSPATH')) {
     exit;
 }
 
 /**
- * Fungsi utama untuk memproses URL gambar.
- * Fungsi ini mengarahkan URL ke R2 dan/atau ke CDN yang dipilih.
+ * Process an image URL through storage and/or the selected CDN.
  *
- * @param string $original_url URL gambar asli.
- * @param int|null $width Lebar gambar yang diminta.
- * @param int|null $height Tinggi gambar yang diminta.
- * @param array $data_modifier Nilai atribut data-modifier dalam bentuk array.
- * @param array $settings Pengaturan plugin.
- * @return string URL gambar yang sudah dimodifikasi atau URL asli.
+ * @param string   $original_url Original image URL.
+ * @param int|null $width        Requested image width.
+ * @param int|null $height       Requested image height.
+ * @param array    $data_modifier Values from the data-modifier attribute.
+ * @param array    $settings     Plugin settings.
+ * @return string Processed image URL or the original URL.
  */
 function iwp_offloader_process_image_url($original_url, $width = null, $height = null, $data_modifier = [], $settings = null)
 {
@@ -27,41 +26,38 @@ function iwp_offloader_process_image_url($original_url, $width = null, $height =
         return $original_url;
     }
 
-    $upload_to_r2_active = isset($settings['upload_to_r2']) && $settings['upload_to_r2'] === 'yes';
     $cdn_option = isset($settings['cdn_option']) ? $settings['cdn_option'] : 'none';
 
-    // 1. Tentukan URL sumber yang akan diproses.
-    // Jika offload ke R2 aktif dan URL adalah lokal, gunakan URL R2.
-    // Jika tidak, gunakan URL asli.
+    // Use the R2 URL for local media when offloading is enabled.
     $source_url = $original_url;
-    if ($upload_to_r2_active && iwp_offloader_is_local_url($original_url)) {
+    if (iwp_offloader_is_offloaded_url($original_url)) {
         $source_url = iwp_offloader_get_r2_url($original_url, $settings);
     }
 
-    // Jika CDN tidak aktif, kembalikan URL yang sudah diproses (R2 atau asli)
+    // Return the storage or original URL when no CDN is selected.
     if ($cdn_option === 'none') {
         return $source_url;
     }
 
-    // 2. Jika CDN aktif, arahkan ke handler yang sesuai.
+    // Route the URL through the selected CDN handler.
     if ($cdn_option === 'wsrv_nl') {
         return iwp_offloader_wsrv_nl_handler($source_url, $width, $height, $data_modifier, $settings);
     } elseif ($cdn_option === 'wpcom') {
         return iwp_offloader_wpcom_cdn_handler($source_url, $width, $height, $data_modifier, $settings);
     }
 
-    // Jika terjadi kegagalan, kembalikan URL sumber.
+    // Fall back to the source URL when no handler matches.
     return $source_url;
 }
 
 /**
- * Handler untuk wsrv.nl.
- * @param string $url URL gambar asli.
- * @param int|null $width Lebar gambar.
- * @param int|null $height Tinggi gambar.
- * @param array $data_modifier Nilai atribut data-modifier dalam bentuk array.
- * @param array $settings Seluruh pengaturan plugin.
- * @return string URL wsrv.nl yang sudah dioptimalkan.
+ * Build a wsrv.nl image URL.
+ * @param string   $url           Original image URL.
+ * @param int|null $width         Requested image width.
+ * @param int|null $height        Requested image height.
+ * @param array    $data_modifier Values from the data-modifier attribute.
+ * @param array    $settings      Plugin settings.
+ * @return string Optimized wsrv.nl URL.
  */
 function iwp_offloader_wsrv_nl_handler($url, $width = null, $height = null, $data_modifier = [], $settings = [])
 {
@@ -89,7 +85,7 @@ function iwp_offloader_wsrv_nl_handler($url, $width = null, $height = null, $dat
     $crop_position = isset($settings['wsrv_nl_crop_position']) ? sanitize_text_field($settings['wsrv_nl_crop_position']) : 'center';
     $params['a'] = $crop_position;
 
-    // Gabungkan parameter dari data-modifier
+    // Merge parameters from the data-modifier attribute.
     if (!empty($data_modifier) && is_array($data_modifier)) {
         $params = array_merge($params, $data_modifier);
     }
@@ -98,13 +94,13 @@ function iwp_offloader_wsrv_nl_handler($url, $width = null, $height = null, $dat
 }
 
 /**
- * Handler untuk WP.com CDN (Photon)
- * @param string $url URL gambar asli.
- * @param int|null $width Lebar gambar.
- * @param int|null $height Tinggi gambar.
- * @param array $data_modifier Nilai atribut data-modifier dalam bentuk array.
- * @param array $settings Seluruh pengaturan plugin.
- * @return string URL wp.com yang diformat.
+ * Build a WordPress.com Photon CDN URL.
+ * @param string   $url           Original image URL.
+ * @param int|null $width         Requested image width.
+ * @param int|null $height        Requested image height.
+ * @param array    $data_modifier Values from the data-modifier attribute.
+ * @param array    $settings      Plugin settings.
+ * @return string Formatted WordPress.com CDN URL.
  */
 function iwp_offloader_wpcom_cdn_handler($url, $width = null, $height = null, $data_modifier = [], $settings = [])
 {
@@ -112,21 +108,21 @@ function iwp_offloader_wpcom_cdn_handler($url, $width = null, $height = null, $d
         return $url;
     }
 
-    // Cek apakah URL sudah di-serve oleh Photon, jika ya, jangan proses lagi
+    // Return URLs already served by Photon without further processing.
     if (strpos($url, '.wp.com') !== false) {
         return $url;
     }
 
-    // Parse URL untuk mendapatkan host dan path
+    // Parse the host and path from the source URL.
     $parsed = parse_url($url);
     if (!isset($parsed['host'], $parsed['path'])) {
         return $url;
     }
 
-    // Pilih host CDN secara acak dari i0.wp.com hingga i3.wp.com
-    $cdn_host = 'i' . rand(0, 3) . '.wp.com';
+    // Select one of the available WordPress.com CDN hosts.
+    $cdn_host = 'i' . wp_rand(0, 3) . '.wp.com';
 
-    // Gabungkan host CDN dengan host asli dan path gambar
+    // Combine the CDN host with the source host and image path.
     $cdn_url = sprintf(
         'https://%s/%s%s',
         $cdn_host,
@@ -134,7 +130,7 @@ function iwp_offloader_wpcom_cdn_handler($url, $width = null, $height = null, $d
         $parsed['path']
     );
 
-    // Bangun parameter query
+    // Build the image transformation query parameters.
     $params = [];
     if (!empty($width) && is_numeric($width) && $width > 0) {
         $params['w'] = (int) $width;
@@ -159,7 +155,7 @@ function iwp_offloader_wpcom_cdn_handler($url, $width = null, $height = null, $d
 }
 
 /**
- * Parse data modifier dari JSON string atau object
+ * Parse a data-modifier value from a JSON string or array.
  */
 function iwp_offloader_parse_data_modifier($data_modifier)
 {
@@ -172,8 +168,9 @@ function iwp_offloader_parse_data_modifier($data_modifier)
     }
 
     if (is_string($data_modifier)) {
+        $data_modifier = html_entity_decode($data_modifier, ENT_QUOTES, get_bloginfo('charset'));
         $decoded = json_decode($data_modifier, true);
-        if (json_last_error() === JSON_ERROR_NONE) {
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
             return $decoded;
         }
     }
@@ -182,7 +179,7 @@ function iwp_offloader_parse_data_modifier($data_modifier)
 }
 
 /**
- * Fungsi pembantu untuk mendeteksi dukungan WebP dari browser.
+ * Check whether the browser accepts WebP images.
  */
 function iwp_offloader_accepts_webp()
 {
@@ -194,11 +191,11 @@ function iwp_offloader_accepts_webp()
 }
 
 /**
- * Mendapatkan URL R2 untuk gambar lokal.
+ * Get the R2 URL for a local image.
  *
- * @param string $url URL gambar lokal.
- * @param array $settings Pengaturan plugin.
- * @return string URL gambar di R2.
+ * @param string $url      Local image URL.
+ * @param array  $settings Plugin settings.
+ * @return string Image URL on R2, or the original URL.
  */
 function iwp_offloader_get_r2_url($url, $settings = null)
 {
@@ -206,26 +203,27 @@ function iwp_offloader_get_r2_url($url, $settings = null)
         $settings = get_option(IWP_OFFLOADER_SETTINGS_KEY, array());
     }
 
-    $upload_to_r2_active = isset($settings['upload_to_r2']) && $settings['upload_to_r2'] === 'yes';
-    if (!$upload_to_r2_active) {
+    if (!iwp_offloader_is_offloaded_url($url)) {
         return $url;
     }
 
     $r2_prefixed_base_url = iwp_offloader_get_r2_prefixed_base_url($settings);
+    if (empty($r2_prefixed_base_url)) {
+        return $url;
+    }
     $uploads_dir = wp_get_upload_dir();
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
 
-    // Perbaikan: Pastikan URL sudah dibersihkan dari nama file dengan dimensi.
+    // Remove WordPress size suffixes before mapping the URL to storage.
     $cleaned_url = iwp_offloader_remove_image_dimensions_from_url($url);
 
-    $relative_path = str_replace($base_upload_url, '', $cleaned_url);
-
-    // Jika URL adalah URL lokal, ubah ke URL R2
-    if (!empty($relative_path) && $relative_path !== $cleaned_url) {
+    // Map only URLs that start with this site's uploads base URL.
+    if (iwp_offloader_is_local_url($cleaned_url)) {
+        $relative_path = substr($cleaned_url, strlen($base_upload_url));
         return rtrim($r2_prefixed_base_url, '/') . '/' . ltrim($relative_path, '/');
     }
 
-    // Jika URL sudah dari R2, bersihkan dari dimensi jika ada dan kembalikan.
+    // Remove size suffixes from URLs that already use the configured R2 base URL.
     if (!empty($r2_prefixed_base_url) && strpos($url, $r2_prefixed_base_url) !== false) {
         return iwp_offloader_remove_image_dimensions_from_url($url);
     }
@@ -234,18 +232,18 @@ function iwp_offloader_get_r2_url($url, $settings = null)
 }
 
 /**
- * Fungsi pembantu untuk membersihkan URL dari dimensi gambar WordPress.
+ * Remove WordPress image dimensions from a filename in a URL.
  *
- * @param string $url URL gambar.
- * @return string URL yang sudah dibersihkan.
+ * @param string $url Image URL.
+ * @return string URL without the size suffix.
  */
 function iwp_offloader_remove_image_dimensions_from_url($url)
 {
-    return preg_replace('/-\d+x\d+\.(jpg|jpeg|png|gif|webp)$/i', '.$1', $url);
+    return preg_replace('/-\d+x\d+(?=\.(?:jpe?g|png|gif|webp)(?:[?#]|$))/i', '', $url);
 }
 
 /**
- * Mendapatkan URL dasar bucket R2 dengan prefix folder opsional.
+ * Get the public bucket base URL with the optional object prefix.
  */
 function iwp_offloader_get_r2_prefixed_base_url($settings)
 {
@@ -266,11 +264,27 @@ function iwp_offloader_get_r2_prefixed_base_url($settings)
 }
 
 /**
- * Fungsi pembantu untuk memeriksa apakah URL adalah URL lokal WordPress.
+ * Check whether a URL belongs to the local WordPress uploads directory.
  */
 function iwp_offloader_is_local_url($url)
 {
     $uploads_dir = wp_get_upload_dir();
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
-    return strpos($url, $base_upload_url) !== false;
+    return is_string($url) && 0 === strpos($url, $base_upload_url);
+}
+
+/**
+ * Check whether a local media URL belongs to an attachment marked as offloaded.
+ *
+ * @param string $url Media URL.
+ * @return bool Whether the attachment is marked as offloaded.
+ */
+function iwp_offloader_is_offloaded_url($url)
+{
+    if (!iwp_offloader_is_local_url($url)) {
+        return false;
+    }
+
+    $attachment_id = attachment_url_to_postid(iwp_offloader_remove_image_dimensions_from_url($url));
+    return $attachment_id > 0 && '1' === get_post_meta($attachment_id, 'iwp_offloaded_to_r2', true);
 }
