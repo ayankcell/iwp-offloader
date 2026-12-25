@@ -2,12 +2,12 @@
 /**
  * IWP S3 Client
  *
- * Lightweight S3-compatible client menggunakan WordPress HTTP API.
- * Mendukung semua layanan S3-compatible: Cloudflare R2, MinIO, Backblaze B2,
- * DigitalOcean Spaces, Wasabi, AWS S3, dll.
+ * Lightweight S3-compatible client built on the WordPress HTTP API.
+ * Supports Cloudflare R2, MinIO, Backblaze B2, DigitalOcean Spaces, Wasabi,
+ * AWS S3, and other compatible services.
  *
- * Tidak membutuhkan dependensi eksternal (no Composer/vendor).
- * Autentikasi menggunakan AWS Signature Version 4.
+ * Requires no external Composer or vendor dependencies.
+ * Authentication uses AWS Signature Version 4.
  *
  * @package IWP_Offloader
  */
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Exception kustom untuk error S3.
+ * Custom exception for S3 errors.
  */
 class IWP_S3_Exception extends RuntimeException {
 
@@ -29,8 +29,8 @@ class IWP_S3_Exception extends RuntimeException {
 
 	/**
 	 * @param string $message
-	 * @param string $s3_error_code Kode error dari response XML S3.
-	 * @param int    $status_code   HTTP status code.
+ * @param string $s3_error_code Error code from the S3 XML response.
+ * @param int    $status_code   HTTP status code.
 	 */
 	public function __construct( $message, $s3_error_code = '', $status_code = 0 ) {
 		parent::__construct( $message );
@@ -52,8 +52,8 @@ class IWP_S3_Exception extends RuntimeException {
 /**
  * Class IWP_S3_Client
  *
- * Minimal S3 client dengan AWS Signature V4.
- * Mendukung: put_object, get_object, delete_object, list_objects_v2, head_bucket.
+ * Minimal S3 client using AWS Signature V4.
+ * Supports put_object, get_object, delete_object, list_objects_v2, and head_bucket.
  */
 class IWP_S3_Client {
 
@@ -69,14 +69,14 @@ class IWP_S3_Client {
 	/** @var string */
 	private $secret_key;
 
-	/** @var string Versi service (selalu 's3') */
+	/** @var string Service name, always 's3'. */
 	private $service = 's3';
 
 	/**
 	 * Constructor.
 	 *
-	 * @param string $endpoint   URL endpoint penuh, contoh: https://accountid.r2.cloudflarestorage.com
-	 * @param string $region     Region, contoh: 'auto', 'us-east-1', 'ap-southeast-1'
+ * @param string $endpoint   Full endpoint URL, for example https://accountid.r2.cloudflarestorage.com.
+ * @param string $region     Region, for example 'auto', 'us-east-1', or 'ap-southeast-1'.
 	 * @param string $access_key Access key ID.
 	 * @param string $secret_key Secret access key.
 	 */
@@ -92,29 +92,32 @@ class IWP_S3_Client {
 	// =========================================================================
 
 	/**
-	 * Upload file ke S3/R2.
+ * Upload a file to S3 or R2.
 	 *
 	 * @param array $args {
-	 *   @type string $Bucket     Nama bucket.
-	 *   @type string $Key        Object key (path di dalam bucket).
-	 *   @type string $SourceFile Jalur file lokal yang akan diupload.
-	 *   @type string $Body       String body (alternatif SourceFile).
-	 *   @type string $ACL        ACL, contoh: 'private', 'public-read'. Opsional.
-	 *   @type string $ContentType MIME type. Opsional, akan di-detect otomatis.
+ *   @type string $Bucket     Bucket name.
+ *   @type string $Key        Object key (path inside the bucket).
+ *   @type string $SourceFile Local file path to upload.
+ *   @type string $Body       Request body (alternative to SourceFile).
+ *   @type string $ACL        Optional ACL, for example 'private' or 'public-read'.
+ *   @type string $ContentType Optional MIME type; detected automatically when omitted.
 	 * }
-	 * @return array Response dari S3.
+ * @return array S3 response.
 	 * @throws IWP_S3_Exception
 	 */
 	public function put_object( array $args ) {
 		$bucket = $args['Bucket'];
 		$key    = ltrim( $args['Key'], '/' );
 
-		// Tentukan body dan content type
+		// Set the request body and content type.
 		if ( isset( $args['SourceFile'] ) ) {
 			if ( ! file_exists( $args['SourceFile'] ) ) {
-				throw new IWP_S3_Exception( 'File tidak ditemukan: ' . $args['SourceFile'] );
+				throw new IWP_S3_Exception( 'File not found: ' . $args['SourceFile'] );
 			}
-			$body         = file_get_contents( $args['SourceFile'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			$body = file_get_contents( $args['SourceFile'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			if ( false === $body ) {
+				throw new IWP_S3_Exception( 'Unable to read the source file: ' . $args['SourceFile'] );
+			}
 			$content_type = isset( $args['ContentType'] )
 				? $args['ContentType']
 				: $this->detect_content_type( $args['SourceFile'] );
@@ -122,13 +125,13 @@ class IWP_S3_Client {
 			$body         = $args['Body'];
 			$content_type = isset( $args['ContentType'] ) ? $args['ContentType'] : 'application/octet-stream';
 		} else {
-			throw new IWP_S3_Exception( 'put_object membutuhkan "SourceFile" atau "Body".' );
+			throw new IWP_S3_Exception( 'put_object requires either "SourceFile" or "Body".' );
 		}
 
 		$url         = $this->build_url( $bucket, $key );
 		$amz_headers = array();
 
-		// ACL header (opsional — R2 tidak support semua ACL)
+		// Add the optional ACL header; R2 does not support every ACL value.
 		if ( ! empty( $args['ACL'] ) ) {
 			$amz_headers['x-amz-acl'] = $args['ACL'];
 		}
@@ -156,14 +159,14 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Download objek dari S3/R2.
+ * Download an object from S3 or R2.
 	 *
 	 * @param array $args {
-	 *   @type string $Bucket Nama bucket.
-	 *   @type string $Key    Object key.
-	 *   @type string $SaveAs Jalur file lokal untuk menyimpan hasil download. Opsional.
+ *   @type string $Bucket Bucket name.
+ *   @type string $Key    Object key.
+ *   @type string $SaveAs Optional local path where the response body is saved.
 	 * }
-	 * @return array Response termasuk 'Body' berisi content.
+ * @return array S3 response, including the response body.
 	 * @throws IWP_S3_Exception
 	 */
 	public function get_object( array $args ) {
@@ -185,11 +188,11 @@ class IWP_S3_Client {
 		$result = $this->parse_response( $response, array( 200 ) );
 
 		if ( isset( $args['SaveAs'] ) ) {
-			// Pastikan direktori tujuan ada
+			// Ensure the destination directory exists.
 			wp_mkdir_p( dirname( $args['SaveAs'] ) );
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_read_file_put_contents
 			if ( false === file_put_contents( $args['SaveAs'], $result['Body'] ) ) {
-				throw new IWP_S3_Exception( 'Gagal menyimpan file ke: ' . $args['SaveAs'] );
+				throw new IWP_S3_Exception( 'Failed to save the file to: ' . $args['SaveAs'] );
 			}
 		}
 
@@ -197,13 +200,13 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Hapus objek dari S3/R2.
+ * Delete an object from S3 or R2.
 	 *
 	 * @param array $args {
-	 *   @type string $Bucket Nama bucket.
+ *   @type string $Bucket Bucket name.
 	 *   @type string $Key    Object key.
 	 * }
-	 * @return array Response dari S3.
+ * @return array S3 response.
 	 * @throws IWP_S3_Exception
 	 */
 	public function delete_object( array $args ) {
@@ -221,20 +224,20 @@ class IWP_S3_Client {
 			)
 		);
 
-		// 204 = No Content (berhasil dihapus), 404 = tidak ada (tetap anggap sukses)
+		// Treat 204 (deleted) and 404 (already absent) as successful responses.
 		return $this->parse_response( $response, array( 200, 204, 404 ) );
 	}
 
 	/**
-	 * List objek di dalam bucket.
+ * List objects in a bucket.
 	 *
 	 * @param array $args {
-	 *   @type string $Bucket    Nama bucket.
-	 *   @type string $Prefix    Filter prefix. Opsional.
-	 *   @type int    $MaxKeys   Maks jumlah objek. Default 1000.
-	 *   @type string $Delimiter Delimiter. Opsional.
+ *   @type string $Bucket    Bucket name.
+ *   @type string $Prefix    Optional object key prefix filter.
+ *   @type int    $MaxKeys   Maximum number of objects. Defaults to 1000.
+ *   @type string $Delimiter Optional delimiter.
 	 * }
-	 * @return array Response berisi 'Contents' (array objek) dan 'KeyCount'.
+ * @return array Response containing 'Contents' (object array) and 'KeyCount'.
 	 * @throws IWP_S3_Exception
 	 */
 	public function list_objects_v2( array $args ) {
@@ -265,7 +268,7 @@ class IWP_S3_Client {
 
 		$result = $this->parse_response( $response, array( 200 ) );
 
-		// Parse XML response ke array
+		// Parse the XML response into an array.
 		$result['Contents']  = $this->parse_list_objects_xml( $result['Body'] );
 		$result['KeyCount']  = count( $result['Contents'] );
 
@@ -273,12 +276,12 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Cek apakah bucket ada dan bisa diakses (untuk connection test).
+ * Check whether a bucket exists and is accessible.
 	 *
 	 * @param array $args {
-	 *   @type string $Bucket Nama bucket.
+ *   @type string $Bucket Bucket name.
 	 * }
-	 * @return array Response dari S3.
+ * @return array S3 response.
 	 * @throws IWP_S3_Exception
 	 */
 	public function head_bucket( array $args ) {
@@ -303,16 +306,16 @@ class IWP_S3_Client {
 	// =========================================================================
 
 	/**
-	 * Buat semua header yang dibutuhkan termasuk Authorization dengan Sig V4.
+ * Build the required request headers and AWS Signature V4 authorization value.
 	 *
 	 * @param string $method       HTTP method.
-	 * @param string $bucket       Nama bucket.
+ * @param string $bucket       Bucket name.
 	 * @param string $key          Object key (tanpa leading slash).
 	 * @param string $body         Body request (string).
 	 * @param string $content_type Content-Type header.
-	 * @param array  $amz_headers  Header x-amz-* tambahan.
-	 * @param array  $query_params Query string parameters untuk signing.
-	 * @return array Array header siap pakai.
+ * @param array  $amz_headers  Additional x-amz-* headers.
+ * @param array  $query_params Query string parameters to include in the signature.
+ * @return array Headers ready for the HTTP request.
 	 */
 	private function sign_request( $method, $bucket, $key, $body, $content_type, $amz_headers, $query_params = array() ) {
 		$now          = new DateTime( 'now', new DateTimeZone( 'UTC' ) );
@@ -320,7 +323,7 @@ class IWP_S3_Client {
 		$date_short   = $now->format( 'Ymd' );         // 20240101
 		$payload_hash = hash( 'sha256', $body );
 
-		// Kumpulkan semua header yang akan disign
+		// Collect the headers included in the signature.
 		$headers_to_sign = array(
 			'host'                 => $this->extract_host(),
 			'x-amz-content-sha256' => $payload_hash,
@@ -331,15 +334,15 @@ class IWP_S3_Client {
 			$headers_to_sign['content-type'] = $content_type;
 		}
 
-		// Tambahkan header x-amz-* kustom
+		// Add custom x-amz-* headers.
 		foreach ( $amz_headers as $h_name => $h_val ) {
 			$headers_to_sign[ strtolower( $h_name ) ] = $h_val;
 		}
 
-		// Urutkan header secara leksikografis (wajib untuk Sig V4)
+		// Sort headers lexicographically as required by Signature V4.
 		ksort( $headers_to_sign );
 
-		// Buat canonical headers string
+		// Build the canonical headers string.
 		$canonical_headers = '';
 		$signed_headers    = '';
 		foreach ( $headers_to_sign as $h_name => $h_val ) {
@@ -348,13 +351,13 @@ class IWP_S3_Client {
 		}
 		$signed_headers = rtrim( $signed_headers, ';' );
 
-		// Canonical URI: /bucket/key (path-style)
+		// Build the canonical path-style URI: /bucket/key.
 		$canonical_uri = $this->build_canonical_uri( $bucket, $key );
 
-		// Canonical query string (key=value pairs diurutkan)
+		// Build the canonical query string with sorted key-value pairs.
 		$canonical_query = $this->build_canonical_query( $query_params );
 
-		// Canonical Request
+		// Build the canonical request.
 		$canonical_request = implode(
 			"\n",
 			array(
@@ -367,10 +370,10 @@ class IWP_S3_Client {
 			)
 		);
 
-		// Credential scope
+		// Build the credential scope.
 		$credential_scope = implode( '/', array( $date_short, $this->region, $this->service, 'aws4_request' ) );
 
-		// String to Sign
+		// Build the string to sign.
 		$string_to_sign = implode(
 			"\n",
 			array(
@@ -381,13 +384,13 @@ class IWP_S3_Client {
 			)
 		);
 
-		// Signing key (HMAC chain)
+		// Derive the signing key through the HMAC chain.
 		$signing_key = $this->derive_signing_key( $date_short );
 
-		// Signature
+		// Calculate the request signature.
 		$signature = hash_hmac( 'sha256', $string_to_sign, $signing_key );
 
-		// Authorization header
+		// Build the Authorization header.
 		$authorization = sprintf(
 			'AWS4-HMAC-SHA256 Credential=%s/%s,SignedHeaders=%s,Signature=%s',
 			$this->access_key,
@@ -396,17 +399,17 @@ class IWP_S3_Client {
 			$signature
 		);
 
-		// Susun header akhir untuk wp_remote_request
+		// Assemble the headers for wp_remote_request.
 		$final_headers                          = $headers_to_sign;
 		$final_headers['Authorization']         = $authorization;
 
-		// wp_remote_request butuh 'Host' bukan 'host'
+		// Use the expected capitalization for the Host header.
 		if ( isset( $final_headers['host'] ) ) {
 			$final_headers['Host'] = $final_headers['host'];
 			unset( $final_headers['host'] );
 		}
 
-		// Normalkan key header untuk WP (Content-Type bukan content-type)
+		// Normalize the Content-Type header name for WordPress HTTP requests.
 		if ( isset( $final_headers['content-type'] ) ) {
 			$final_headers['Content-Type'] = $final_headers['content-type'];
 			unset( $final_headers['content-type'] );
@@ -416,9 +419,9 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Derive signing key dengan HMAC chain sesuai spesifikasi AWS Sig V4.
+ * Derive the signing key through the AWS Signature V4 HMAC chain.
 	 *
-	 * @param string $date_short Format: Ymd (contoh: 20240101).
+ * @param string $date_short Date in Ymd format, for example 20240101.
 	 * @return string Binary signing key.
 	 */
 	private function derive_signing_key( $date_short ) {
@@ -435,38 +438,40 @@ class IWP_S3_Client {
 	// =========================================================================
 
 	/**
-	 * Bangun URL lengkap untuk request (selalu path-style untuk kompatibilitas max).
+ * Build the full request URL using path-style addressing for compatibility.
 	 *
-	 * @param string $bucket      Nama bucket.
+ * @param string $bucket      Bucket name.
 	 * @param string $key         Object key.
-	 * @param array  $query_params Query parameters.
-	 * @return string URL lengkap.
+ * @param array  $query_params Query parameters.
+ * @return string Full request URL.
 	 */
 	private function build_url( $bucket, $key, $query_params = array() ) {
 		$url = $this->endpoint . '/' . rawurlencode( $bucket );
 
 		if ( ! empty( $key ) ) {
-			// Encode setiap segment path secara terpisah (jangan encode '/')
+			// Encode each path segment separately so slashes remain intact.
 			$segments = explode( '/', $key );
 			$url     .= '/' . implode( '/', array_map( 'rawurlencode', $segments ) );
 		}
 
 		if ( ! empty( $query_params ) ) {
-			$url .= '?' . http_build_query( $query_params );
+			$url .= '?' . http_build_query( $query_params, '', '&', PHP_QUERY_RFC3986 );
 		}
 
 		return $url;
 	}
 
 	/**
-	 * Canonical URI untuk signing (path-style: /bucket/key).
+ * Build the canonical path-style URI used for signing.
 	 *
-	 * @param string $bucket Nama bucket.
+ * @param string $bucket Bucket name.
 	 * @param string $key    Object key.
 	 * @return string
 	 */
 	private function build_canonical_uri( $bucket, $key ) {
-		$uri = '/' . rawurlencode( $bucket );
+		$endpoint_parts = wp_parse_url( $this->endpoint );
+		$base_path      = ! empty( $endpoint_parts['path'] ) ? rtrim( $endpoint_parts['path'], '/' ) : '';
+		$uri            = $base_path . '/' . rawurlencode( $bucket );
 
 		if ( ! empty( $key ) ) {
 			$segments = explode( '/', $key );
@@ -477,7 +482,7 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Canonical query string (diurutkan dan URL-encoded sesuai spesifikasi Sig V4).
+ * Build a sorted and URL-encoded canonical query string for Signature V4.
 	 *
 	 * @param array $params Query parameters.
 	 * @return string
@@ -497,15 +502,18 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Ekstrak hostname dari endpoint URL untuk header Host.
+ * Extract the hostname from the endpoint URL for the Host header.
 	 *
-	 * @return string Hostname saja (tanpa protokol dan path).
+ * @return string Hostname without the protocol or path.
 	 */
 	private function extract_host() {
 		$parsed = wp_parse_url( $this->endpoint );
-		$host   = $parsed['host'];
+		if ( empty( $parsed['host'] ) ) {
+			throw new IWP_S3_Exception( 'The storage endpoint must contain a valid hostname.' );
+		}
+		$host = $parsed['host'];
 
-		// Sertakan port jika bukan port standard
+		// Include the port when it is not the standard HTTP or HTTPS port.
 		if ( ! empty( $parsed['port'] ) ) {
 			$is_https      = ( isset( $parsed['scheme'] ) && 'https' === $parsed['scheme'] );
 			$standard_port = $is_https ? 443 : 80;
@@ -518,11 +526,11 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Parse HTTP response dari wp_remote_request.
+ * Parse an HTTP response from wp_remote_request.
 	 *
-	 * @param array|WP_Error $response         Response dari wp_remote_request.
-	 * @param array          $expected_statuses Array HTTP status code yang dianggap sukses.
-	 * @return array Associative array hasil: StatusCode, Body, Headers.
+ * @param array|WP_Error $response          Response from wp_remote_request.
+ * @param array          $expected_statuses HTTP status codes treated as successful.
+ * @return array Associative result containing StatusCode, Body, and Headers.
 	 * @throws IWP_S3_Exception
 	 */
 	private function parse_response( $response, $expected_statuses ) {
@@ -535,7 +543,7 @@ class IWP_S3_Client {
 		$headers     = wp_remote_retrieve_headers( $response );
 
 		if ( ! in_array( (int) $status_code, $expected_statuses, true ) ) {
-			// Coba parse pesan error dari XML S3
+			// Try to read the error details from the S3 XML response.
 			$error_code    = '';
 			$error_message = "S3 Error: HTTP $status_code";
 
@@ -562,7 +570,7 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Parse XML dengan aman (tanpa crash jika body bukan XML valid).
+ * Parse XML without failing when the response body is invalid XML.
 	 *
 	 * @param string $xml_string XML string.
 	 * @return SimpleXMLElement|false
@@ -573,17 +581,17 @@ class IWP_S3_Client {
 		}
 
 		$previous = libxml_use_internal_errors( true );
-		$xml      = simplexml_load_string( $xml_string );
+		$xml      = simplexml_load_string( $xml_string, 'SimpleXMLElement', LIBXML_NONET );
 		libxml_use_internal_errors( $previous );
 
 		return $xml;
 	}
 
 	/**
-	 * Parse XML response dari ListObjectsV2.
+ * Parse the ListObjectsV2 XML response.
 	 *
 	 * @param string $xml_body Response body XML.
-	 * @return array Array objek, masing-masing berisi Key, Size, LastModified.
+ * @return array Objects containing Key, Size, and LastModified values.
 	 */
 	private function parse_list_objects_xml( $xml_body ) {
 		$contents = array();
@@ -606,16 +614,16 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Detect MIME type dari extension file.
+ * Detect the MIME type from a file extension.
 	 *
-	 * @param string $file_path Jalur file.
+ * @param string $file_path File path.
 	 * @return string MIME type.
 	 */
 	private function detect_content_type( $file_path ) {
 		$extension = strtolower( pathinfo( $file_path, PATHINFO_EXTENSION ) );
 
 		$mime_types = array(
-			// Gambar
+			// Images.
 			'jpg'  => 'image/jpeg',
 			'jpeg' => 'image/jpeg',
 			'png'  => 'image/png',
@@ -635,7 +643,7 @@ class IWP_S3_Client {
 			'ogg'  => 'audio/ogg',
 			'wav'  => 'audio/wav',
 			'm4a'  => 'audio/mp4',
-			// Dokumen
+			// Documents.
 			'pdf'  => 'application/pdf',
 			'doc'  => 'application/msword',
 			'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -657,15 +665,15 @@ class IWP_S3_Client {
 	}
 
 	/**
-	 * Hitung timeout yang sesuai berdasarkan ukuran file.
+ * Calculate a request timeout based on the file size.
 	 *
-	 * @param int $bytes Ukuran file dalam bytes.
-	 * @return int Timeout dalam detik.
+ * @param int $bytes File size in bytes.
+ * @return int Timeout in seconds.
 	 */
 	private function get_timeout( $bytes ) {
-		// Minimal 60 detik, tambah 30 detik per 5MB
+		// Start at 60 seconds and add 30 seconds for every 5 MB.
 		$mb      = $bytes / ( 1024 * 1024 );
 		$timeout = 60 + ( ceil( $mb / 5 ) * 30 );
-		return min( (int) $timeout, 300 ); // Maks 5 menit
+		return min( (int) $timeout, 300 ); // Cap the timeout at 5 minutes.
 	}
 }

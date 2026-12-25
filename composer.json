@@ -3,9 +3,6 @@
     "description": "IWP Offloader - WordPress media offload to S3-compatible storage",
     "type": "wordpress-plugin",
     "require": {},
-    "require-dev": {
-        "aws/aws-sdk-php": "^3.349"
-    },
     "config": {
         "optimize-autoloader": true
     }
