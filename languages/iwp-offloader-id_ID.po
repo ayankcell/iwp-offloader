@@ -1,0 +1,270 @@
+msgid ""
+msgstr ""
+"Language: id_ID\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+
+msgid "IWP Offloader Settings"
+msgstr "Pengaturan IWP Offloader"
+
+msgid "IWP Offloader"
+msgstr "IWP Offloader"
+
+msgid "Cloudflare R2 Settings"
+msgstr "Pengaturan Cloudflare R2"
+
+msgid "Plugin Language"
+msgstr "Bahasa Plugin"
+
+msgid "English"
+msgstr "Bahasa Inggris"
+
+msgid "Indonesian"
+msgstr "Bahasa Indonesia"
+
+msgid "Choose the language used on this settings page. Save the setting to apply it."
+msgstr "Pilih bahasa untuk halaman pengaturan ini. Simpan pengaturan untuk menerapkannya."
+
+msgid "Enable R2 Offloading"
+msgstr "Aktifkan Offload ke R2"
+
+msgid "Example: https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
+msgstr "Contoh: https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
+
+msgid "Your Cloudflare R2 endpoint."
+msgstr "Endpoint Cloudflare R2 Anda."
+
+msgid "R2 Bucket Name"
+msgstr "Nama Bucket R2"
+
+msgid "Example: my-bucket"
+msgstr "Contoh: media-saya"
+
+msgid "Your R2 bucket name."
+msgstr "Nama bucket R2 Anda."
+
+msgid "Access Key ID from your R2 credentials."
+msgstr "Access Key ID dari kredensial R2 Anda."
+
+msgid "Example: 0123456789abcdef"
+msgstr "Contoh: 0123456789abcdef"
+
+msgid "Enter your secret access key"
+msgstr "Masukkan secret access key Anda"
+
+msgid "Secret Access Key from your R2 credentials."
+msgstr "Secret Access Key dari kredensial R2 Anda."
+
+msgid "R2 Public Bucket URL"
+msgstr "URL Publik Bucket R2"
+
+msgid "Example: https://media.example.com"
+msgstr "Contoh: https://media.example.com"
+
+msgid "Public URL for your bucket, such as a custom domain or an R2.dev public URL."
+msgstr "URL publik bucket Anda, misalnya domain khusus atau URL publik R2.dev."
+
+msgid "R2 Region"
+msgstr "Region R2"
+
+msgid "Example: auto"
+msgstr "Contoh: auto"
+
+msgid "Region for your storage service. Cloudflare R2 generally uses \"auto\"."
+msgstr "Region layanan penyimpanan Anda. Cloudflare R2 umumnya menggunakan \"auto\"."
+
+msgid "R2 Key Prefix"
+msgstr "Prefix Key R2"
+
+msgid "Example: media"
+msgstr "Contoh: media"
+
+msgid "Optional folder prefix for media objects inside the bucket."
+msgstr "Prefix folder opsional untuk objek media di dalam bucket."
+
+msgid "Object ACL"
+msgstr "ACL Objek"
+
+msgid "Private"
+msgstr "Private"
+
+msgid "Do not send an ACL header (recommended for R2)"
+msgstr "Jangan kirim header ACL (disarankan untuk R2)"
+
+msgid "Public Read"
+msgstr "Dapat Dibaca Publik"
+
+msgid "Access setting for uploaded objects. Confirm that your storage service supports \"public-read\" before using it."
+msgstr "Pengaturan akses untuk objek yang diunggah. Pastikan layanan penyimpanan Anda mendukung \"public-read\" sebelum menggunakannya."
+
+msgid "Cloudflare R2 does not support S3 ACL headers. Leave this set to no ACL for R2; other S3-compatible services may support these options."
+msgstr "Cloudflare R2 tidak mendukung header ACL S3. Gunakan tanpa ACL untuk R2; layanan lain yang kompatibel dengan S3 mungkin mendukung opsi ini."
+
+msgid "CDN Settings"
+msgstr "Pengaturan CDN"
+
+msgid "Image CDN"
+msgstr "CDN Gambar"
+
+msgid "Default Crop Position"
+msgstr "Posisi Crop Default"
+
+msgid "Center (Default)"
+msgstr "Tengah (Default)"
+
+msgid "Top"
+msgstr "Atas"
+
+msgid "Bottom"
+msgstr "Bawah"
+
+msgid "Left"
+msgstr "Kiri"
+
+msgid "Right"
+msgstr "Kanan"
+
+msgid "Automatic"
+msgstr "Otomatis"
+
+msgid "Default crop position for images."
+msgstr "Posisi crop default untuk gambar."
+
+msgid "Media Migration"
+msgstr "Migrasi Media"
+
+msgid "Migrate to R2"
+msgstr "Migrasi ke R2"
+
+msgid "Migrate from R2"
+msgstr "Migrasi dari R2"
+
+msgid "Save Settings"
+msgstr "Simpan Pengaturan"
+
+msgid "Test Connection"
+msgstr "Uji Koneksi"
+
+msgid "Use this button to check whether your storage credentials are valid."
+msgstr "Gunakan tombol ini untuk memeriksa validitas kredensial penyimpanan Anda."
+
+msgid "Enter your S3-compatible storage connection details."
+msgstr "Masukkan detail koneksi penyimpanan yang kompatibel dengan S3."
+
+msgid "Choose an image service to optimize image delivery."
+msgstr "Pilih layanan gambar untuk mengoptimalkan pengiriman gambar."
+
+msgid "Enable this to upload new media to your configured storage bucket."
+msgstr "Aktifkan opsi ini untuk mengunggah media baru ke bucket penyimpanan Anda."
+
+msgid "Do not use a CDN"
+msgstr "Jangan gunakan CDN"
+
+msgid "wsrv.nl (Free, WebP optimization)"
+msgstr "wsrv.nl (Gratis, optimasi WebP)"
+
+msgid "WordPress.com CDN (Free, WebP optimization)"
+msgstr "CDN WordPress.com (Gratis, optimasi WebP)"
+
+msgid "Use these tools to copy media between the local uploads directory and your storage bucket. Files are processed in batches to reduce the chance of server timeouts."
+msgstr "Gunakan fitur ini untuk menyalin media antara direktori uploads lokal dan bucket penyimpanan. File diproses secara bertahap untuk mengurangi risiko server kehabisan waktu."
+
+msgid "Find Media Library files in the uploads directory and upload files that are not already marked as offloaded."
+msgstr "Cari file Media Library di direktori uploads dan unggah file yang belum ditandai sebagai offload."
+
+msgid "Copy and keep the local file"
+msgstr "Salin dan simpan file lokal"
+
+msgid "Copy and delete the local file"
+msgstr "Salin dan hapus file lokal"
+
+msgid "Start Migration to R2"
+msgstr "Mulai Migrasi ke R2"
+
+msgid "Restore files from storage to the uploads directory using the Media Library records."
+msgstr "Pulihkan file dari penyimpanan ke direktori uploads berdasarkan data Media Library."
+
+msgid "Copy and keep the remote file"
+msgstr "Salin dan simpan file di penyimpanan"
+
+msgid "Copy and delete the remote file"
+msgstr "Salin dan hapus file dari penyimpanan"
+
+msgid "Start Restore from R2"
+msgstr "Mulai Pemulihan dari R2"
+
+msgid "Testing connection..."
+msgstr "Menguji koneksi..."
+
+msgid "The server returned an invalid response."
+msgstr "Server mengirim respons yang tidak valid."
+
+msgid "You are not allowed to perform this action, or your session has expired."
+msgstr "Anda tidak diizinkan melakukan tindakan ini, atau sesi Anda telah berakhir."
+
+msgid "Success"
+msgstr "Berhasil"
+
+msgid "Failed"
+msgstr "Gagal"
+
+msgid "An unexpected error occurred. Check the server log."
+msgstr "Terjadi kesalahan yang tidak terduga. Periksa log server."
+
+msgid "Server response: "
+msgstr "Respons server: "
+
+msgid "Starting migration..."
+msgstr "Memulai migrasi..."
+
+msgid "Processing..."
+msgstr "Memproses..."
+
+msgid "Processing page %1$s of %2$s — Total: %3$s, Migrated: %4$s, Skipped: %5$s, Failed: %6$s"
+msgstr "Memproses halaman %1$s dari %2$s — Total: %3$s, Dimigrasikan: %4$s, Dilewati: %5$s, Gagal: %6$s"
+
+msgid "Migration complete. Total: %1$s, Migrated: %2$s, Skipped: %3$s, Failed: %4$s"
+msgstr "Migrasi selesai. Total: %1$s, Dimigrasikan: %2$s, Dilewati: %3$s, Gagal: %4$s"
+
+msgid "The request timed out because the server took too long to respond."
+msgstr "Waktu permintaan habis karena server terlalu lama merespons."
+
+msgid "Failed to migrate file: %s"
+msgstr "Gagal memigrasi file: %s"
+
+msgid "%1$d of %2$d files were uploaded to R2."
+msgstr "%1$d dari %2$d file berhasil diunggah ke R2."
+
+msgid "Failed to download file: %s"
+msgstr "Gagal mengunduh file: %s"
+
+msgid "%1$d of %2$d files were downloaded from R2."
+msgstr "%1$d dari %2$d file berhasil diunduh dari R2."
+
+msgid "Complete all R2 settings before testing the connection."
+msgstr "Lengkapi semua pengaturan R2 sebelum menguji koneksi."
+
+msgid "The connection to R2 was successful."
+msgstr "Koneksi ke R2 berhasil."
+
+msgid "The connection to R2 failed: %s"
+msgstr "Koneksi ke R2 gagal: %s"
+
+msgid "An error occurred: %s"
+msgstr "Terjadi kesalahan: %s"
+
+msgid "Local file not found for attachment %d."
+msgstr "File lokal tidak ditemukan untuk lampiran %d."
+
+msgid "Failed to delete the remote file: %s"
+msgstr "Gagal menghapus file di penyimpanan: %s"
+
+msgid "The local copy was restored, but the remote file could not be deleted: %s"
+msgstr "Salinan lokal berhasil dipulihkan, tetapi file di penyimpanan gagal dihapus: %s"
+
+msgid "The attachment has an invalid uploads path."
+msgstr "Lampiran memiliki jalur uploads yang tidak valid."
+
+msgid "Local file is outside the uploads directory for attachment %d."
+msgstr "File lokal berada di luar direktori uploads untuk lampiran %d."
