@@ -2,23 +2,33 @@ jQuery(document).ready(function ($) {
 
     function getAjaxMessage(response) {
         if (response.data && response.data.message) {
-            return response.data.message;
+            return String(response.data.message);
         }
         if (response.message) {
-            return response.message;
+            return String(response.message);
         }
-        return 'Respons tidak valid dari server.';
+        return iwpOffloaderAdmin.strings.invalidResponse;
     }
 
-    // Handler untuk tombol test koneksi
+    function showNotice(target, type, heading, message) {
+        var notice = $('<div>').addClass('notice notice-' + type);
+        var paragraph = $('<p>');
+        if (heading) {
+            paragraph.append($('<strong>').text(heading + ': '));
+        }
+        paragraph.append(document.createTextNode(String(message)));
+        target.empty().append(notice.append(paragraph));
+    }
+
+    // Handle the connection test button.
     $('#iwp-offloader-test-connection').on('click', function (e) {
         e.preventDefault();
         var button = $(this);
         var statusDiv = $('#iwp-offloader-test-result');
         var originalText = button.text();
 
-        statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>Menguji koneksi...</strong></p></div>');
-        button.text('Menguji...').prop('disabled', true);
+        showNotice(statusDiv, 'info', '', iwpOffloaderAdmin.strings.testing);
+        button.text(iwpOffloaderAdmin.strings.testing).prop('disabled', true);
 
         var settingsForm = $('form[action="options.php"]');
         var formData = settingsForm.serializeArray();
@@ -44,22 +54,22 @@ jQuery(document).ready(function ($) {
             .done(function (response) {
                 var message = getAjaxMessage(response);
                 if (response.success) {
-                    statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>Berhasil:</strong> ' + message + '</p></div>');
+                    showNotice(statusDiv, 'success', iwpOffloaderAdmin.strings.success, message);
                 } else {
-                    statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + message + '</p></div>');
+                    showNotice(statusDiv, 'error', iwpOffloaderAdmin.strings.failed, message);
                 }
             })
             .fail(function (jqXHR, textStatus, errorThrown) {
-                var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
+                var errorMessage = iwpOffloaderAdmin.strings.unexpectedError;
                 if (jqXHR.responseText) {
                     try {
                         var jsonResponse = JSON.parse(jqXHR.responseText);
                         errorMessage = getAjaxMessage(jsonResponse);
                     } catch (e) {
-                        errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
+                        errorMessage = iwpOffloaderAdmin.strings.serverResponse + jqXHR.responseText;
                     }
                 }
-                statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
+                showNotice(statusDiv, 'error', iwpOffloaderAdmin.strings.failed, errorMessage);
             })
             .always(function () {
                 button.text(originalText).prop('disabled', false);
@@ -67,22 +77,22 @@ jQuery(document).ready(function ($) {
     });
 
     /**
-     * Fungsi untuk memulai proses migrasi secara bertahap
-     * @param {string} type Tipe migrasi: 'to_r2' atau 'from_r2'
-     * @param {number} page Halaman yang sedang diproses
+     * Start a migration in batches.
+     * @param {string} type Migration direction: 'to_r2' or 'from_r2'.
+     * @param {number} page Current batch page.
      */
-    function startMigration(type, page) {
+    function startMigration(type, page, state) {
         var button = (type === 'to_r2') ? $('#iwp-offloader-migrate-to-r2') : $('#iwp-offloader-migrate-from-r2');
         var statusDiv = (type === 'to_r2') ? $('#iwp-offloader-migration-to-r2-result') : $('#iwp-offloader-migration-from-r2-result');
-        var originalText = button.text();
+        state = state || { migrated: 0, skipped: 0, failed: 0, originalText: button.text() };
 
         var migrationAction = (type === 'to_r2') ?
             $('input[name="iwp-offloader-migration-to-r2-action"]:checked').val() :
             $('input[name="iwp-offloader-migration-from-r2-action"]:checked').val();
 
         if (page === 1) {
-            statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>Memulai migrasi...</strong></p></div>');
-            button.text('Memproses...').prop('disabled', true);
+            showNotice(statusDiv, 'info', '', iwpOffloaderAdmin.strings.startingMigration);
+            button.text(iwpOffloaderAdmin.strings.processing).prop('disabled', true);
         }
 
         var data = {
@@ -92,8 +102,6 @@ jQuery(document).ready(function ($) {
             'page': page
         };
 
-        console.log('Sending migration request:', data);
-
         $.ajax({
             url: iwpOffloaderAdmin.ajax_url,
             type: 'POST',
@@ -101,64 +109,64 @@ jQuery(document).ready(function ($) {
             timeout: 30000 // 30 second timeout
         })
             .done(function (response) {
-                console.log('Migration response:', response);
-
                 if (response.success) {
                     var message = response.data.message;
                     var total_files = response.data.total_files;
                     var processed_count = response.data.processed_count;
+                    var skipped_count = response.data.skipped_count;
                     var failed_count = response.data.failed_count;
                     var next_page = response.data.next_page;
                     var total_pages = response.data.total_pages;
 
-                    var progressMessage = `Memproses... (Halaman ${page}/${total_pages}) - Total: ${total_files}, Berhasil: ${processed_count}, Gagal: ${failed_count}`;
-                    statusDiv.html('<div class="notice notice-info is-dismissible"><p><strong>' + progressMessage + '</strong></p></div>');
+                    state.migrated += processed_count;
+                    state.skipped += skipped_count;
+                    state.failed += failed_count;
+                    var progressMessage = iwpOffloaderAdmin.strings.progress.replace('%1$s', page).replace('%2$s', total_pages).replace('%3$s', total_files).replace('%4$s', state.migrated).replace('%5$s', state.skipped).replace('%6$s', state.failed);
+                    showNotice(statusDiv, 'info', '', progressMessage);
 
                     if (next_page > 0 && next_page <= total_pages) {
-                        // Tunggu sebentar sebelum melanjutkan ke halaman berikutnya
+                        // Pause briefly before requesting the next batch.
                         setTimeout(function () {
-                            startMigration(type, next_page);
+                            startMigration(type, next_page, state);
                         }, 1000);
                     } else {
-                        // Migrasi selesai
-                        var completionMessage = `Migrasi selesai! Total diproses: ${total_files}, Berhasil: ${processed_count}, Gagal: ${failed_count}`;
-                        statusDiv.html('<div class="notice notice-success is-dismissible"><p><strong>' + completionMessage + '</strong></p></div>');
-                        button.text(originalText).prop('disabled', false);
+                        // The migration is complete.
+                        var completionMessage = iwpOffloaderAdmin.strings.complete.replace('%1$s', total_files).replace('%2$s', state.migrated).replace('%3$s', state.skipped).replace('%4$s', state.failed);
+                        showNotice(statusDiv, 'success', '', completionMessage);
+                        button.text(state.originalText).prop('disabled', false);
                     }
                 } else {
-                    statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + getAjaxMessage(response) + '</p></div>');
-                    button.text(originalText).prop('disabled', false);
+                    showNotice(statusDiv, 'error', iwpOffloaderAdmin.strings.failed, getAjaxMessage(response));
+                    button.text(state.originalText).prop('disabled', false);
                 }
             })
             .fail(function (jqXHR, textStatus, errorThrown) {
-                console.error('Migration failed:', jqXHR, textStatus, errorThrown);
-
-                var errorMessage = "Terjadi kesalahan yang tidak terduga. Silakan periksa log server.";
+                var errorMessage = iwpOffloaderAdmin.strings.unexpectedError;
                 if (jqXHR.responseText) {
                     try {
                         var jsonResponse = JSON.parse(jqXHR.responseText);
                         errorMessage = getAjaxMessage(jsonResponse);
                     } catch (e) {
-                        errorMessage = "Terjadi kesalahan. Respons server: " + jqXHR.responseText;
+                        errorMessage = iwpOffloaderAdmin.strings.serverResponse + jqXHR.responseText;
                     }
                 }
 
                 if (textStatus === 'timeout') {
-                    errorMessage = "Request timeout. Server membutuhkan waktu terlalu lama untuk merespons.";
+                    errorMessage = iwpOffloaderAdmin.strings.timeout;
                 }
 
-                statusDiv.html('<div class="notice notice-error is-dismissible"><p><strong>Gagal:</strong> ' + errorMessage + '</p></div>');
-                button.text(originalText).prop('disabled', false);
+                showNotice(statusDiv, 'error', iwpOffloaderAdmin.strings.failed, errorMessage);
+                button.text(state.originalText).prop('disabled', false);
             });
     }
 
-    // Handler untuk tombol migrasi ke R2
+    // Handle the migrate-to-storage button.
     $('#iwp-offloader-migrate-to-r2').on('click', function (e) {
         e.preventDefault();
         startMigration('to_r2', 1);
     });
 
-    // Handler untuk tombol migrasi dari R2
+    // Handle the restore-from-storage button.
     $('#iwp-offloader-migrate-from-r2').on('click', function (e) {
         e.preventDefault();
         startMigration('from_r2', 1);
