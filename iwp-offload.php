@@ -3,34 +3,106 @@
 /**
  * Plugin Name: IWP - IWakPeyek Offloader
  * Plugin URI: https://sadiskon.com
- * Description: Mengunggah media WordPress ke Cloudflare R2 atau object storage yang kompatibel dengan S3.
+ * Description: Offload WordPress media to Cloudflare R2 or S3-compatible object storage.
  * Version: 1.2.3
  * Author: Ahyar
  * Author URI: https://ahyar.id
  * License: GPL2
+ * Text Domain: iwp-offloader
+ * Domain Path: /languages
  */
 
-// Pastikan file tidak diakses secara langsung
+// Prevent direct access.
 if (!defined('ABSPATH')) {
     exit;
 }
 
-// Definisikan konstanta untuk jalur plugin
+// Define plugin paths and the settings option name.
 define('IWP_OFFLOADER_PATH', plugin_dir_path(__FILE__));
 define('IWP_OFFLOADER_URL', plugin_dir_url(__FILE__));
 define('IWP_OFFLOADER_SETTINGS_KEY', 'iwp_offloader_settings');
 
-// Muat custom S3 client (tidak butuh Composer/vendor)
+/**
+ * Load the plugin translation selected in its settings.
+ */
+function iwp_offloader_load_textdomain()
+{
+    $settings = get_option(IWP_OFFLOADER_SETTINGS_KEY, array());
+    $locale = is_array($settings) && isset($settings['admin_language']) && 'id_ID' === $settings['admin_language'] ? 'id_ID' : 'en_US';
+    load_textdomain('iwp-offloader', IWP_OFFLOADER_PATH . 'languages/iwp-offloader-' . $locale . '.mo');
+}
+add_action('plugins_loaded', 'iwp_offloader_load_textdomain');
+
+/**
+ * Sanitize settings submitted through the WordPress Settings API.
+ *
+ * @param mixed $input Submitted settings.
+ * @return array Sanitized settings.
+ */
+function iwp_offloader_sanitize_settings($input)
+{
+    $input = is_array($input) ? $input : array();
+    $sanitized = array();
+    $text_fields = array(
+        'r2_bucket',
+        'r2_access_key',
+        'r2_secret_key',
+        'r2_region',
+        'r2_upload_path_prefix',
+    );
+
+    foreach ($text_fields as $field) {
+        if (isset($input[$field]) && is_scalar($input[$field])) {
+            $sanitized[$field] = sanitize_text_field((string) $input[$field]);
+        }
+    }
+
+    foreach (array('r2_endpoint', 'r2_bucket_url') as $field) {
+        if (isset($input[$field]) && is_scalar($input[$field])) {
+            $sanitized[$field] = esc_url_raw((string) $input[$field]);
+        }
+    }
+
+    if (isset($input['upload_to_r2']) && is_scalar($input['upload_to_r2'])) {
+        $sanitized['upload_to_r2'] = 'yes' === (string) $input['upload_to_r2'] ? 'yes' : 'no';
+    } else {
+        $sanitized['upload_to_r2'] = 'no';
+    }
+
+    if (isset($input['r2_object_acl']) && is_scalar($input['r2_object_acl'])) {
+        $acl = sanitize_key((string) $input['r2_object_acl']);
+        $sanitized['r2_object_acl'] = in_array($acl, array('private', 'public-read', 'none'), true) ? $acl : 'private';
+    }
+
+    if (isset($input['cdn_option']) && is_scalar($input['cdn_option'])) {
+        $cdn = sanitize_key((string) $input['cdn_option']);
+        $sanitized['cdn_option'] = in_array($cdn, array('none', 'wsrv_nl', 'wpcom'), true) ? $cdn : 'none';
+    }
+
+    if (isset($input['wsrv_nl_crop_position']) && is_scalar($input['wsrv_nl_crop_position'])) {
+        $position = sanitize_key((string) $input['wsrv_nl_crop_position']);
+        $sanitized['wsrv_nl_crop_position'] = in_array($position, array('center', 'top', 'bottom', 'left', 'right', 'auto'), true) ? $position : 'center';
+    }
+
+    if (isset($input['admin_language']) && is_scalar($input['admin_language'])) {
+        $language = sanitize_key((string) $input['admin_language']);
+        $sanitized['admin_language'] = 'id_id' === $language ? 'id_ID' : 'en_US';
+    }
+
+    return $sanitized;
+}
+
+// Load the bundled S3 client; Composer dependencies are not required at runtime.
 require_once IWP_OFFLOADER_PATH . 'includes/class-iwp-s3-client.php';
 
-// Memuat file-file yang diperlukan
+// Load the plugin components.
 require_once IWP_OFFLOADER_PATH . 'includes/r2-uploader.php';
 require_once IWP_OFFLOADER_PATH . 'admin/settings-page.php';
 require_once IWP_OFFLOADER_PATH . 'includes/image-processor.php';
 require_once IWP_OFFLOADER_PATH . 'includes/wp-integration.php';
 
 /**
- * Fungsi yang dijalankan saat plugin diaktivasi
+ * Set defaults and schedule maintenance when the plugin is activated.
  */
 function iwp_offloader_activate()
 {
@@ -41,11 +113,12 @@ function iwp_offloader_activate()
         'r2_secret_key'         => '',
         'r2_bucket_url'         => '',
         'r2_region'             => 'auto',
-        'r2_object_acl'         => 'private',
+        'r2_object_acl'         => 'none',
         'upload_to_r2'          => 'no',
         'r2_upload_path_prefix' => '',
         'cdn_option'            => 'none',
-        'wsrv_nl_crop_position' => 'center'
+        'wsrv_nl_crop_position' => 'center',
+        'admin_language'        => 'en_US'
     );
 
     $current_settings = get_option(IWP_OFFLOADER_SETTINGS_KEY, array());
@@ -53,29 +126,25 @@ function iwp_offloader_activate()
 
     update_option(IWP_OFFLOADER_SETTINGS_KEY, $merged_settings, 'no');
 
-    // Schedule cron untuk migrasi background
-    if (!wp_next_scheduled('iwp_offloader_daily_maintenance')) {
-        wp_schedule_event(time(), 'daily', 'iwp_offloader_daily_maintenance');
-    }
 }
 register_activation_hook(__FILE__, 'iwp_offloader_activate');
 
 /**
- * Fungsi yang dijalankan saat plugin dinonaktifkan
+ * Clear scheduled maintenance when the plugin is deactivated.
  */
 function iwp_offloader_deactivate()
 {
-    // Hapus scheduled cron
+    // Clear any maintenance event scheduled by an earlier plugin version.
     wp_clear_scheduled_hook('iwp_offloader_daily_maintenance');
 }
 register_deactivation_hook(__FILE__, 'iwp_offloader_deactivate');
 
 /**
- * Enqueue script admin untuk AJAX
+ * Enqueue the admin script and pass AJAX settings.
  */
 function iwp_offloader_admin_scripts($hook)
 {
-    // Hanya enqueue di halaman pengaturan kita
+    // Load assets only on this plugin's settings page.
     if ($hook === 'settings_page_iwp-offloader') {
         wp_enqueue_script(
             'iwp-offloader-admin',
@@ -90,11 +159,24 @@ function iwp_offloader_admin_scripts($hook)
             array(
                 'ajax_url'              => admin_url('admin-ajax.php'),
                 'test_connection_nonce' => wp_create_nonce('iwp_offloader_test_connection_nonce'),
-                'migration_nonce'       => wp_create_nonce('iwp_offloader_migration_nonce')
+                'migration_nonce'       => wp_create_nonce('iwp_offloader_migration_nonce'),
+                'strings'               => array(
+                    'testing'           => __('Testing connection...', 'iwp-offloader'),
+                    'invalidResponse'   => __('The server returned an invalid response.', 'iwp-offloader'),
+                    'success'           => __('Success', 'iwp-offloader'),
+                    'failed'            => __('Failed', 'iwp-offloader'),
+                    'unexpectedError'   => __('An unexpected error occurred. Check the server log.', 'iwp-offloader'),
+                    'serverResponse'    => __('Server response: ', 'iwp-offloader'),
+                    'startingMigration' => __('Starting migration...', 'iwp-offloader'),
+                    'processing'        => __('Processing...', 'iwp-offloader'),
+                    'progress'          => __('Processing page %1$s of %2$s — Total: %3$s, Migrated: %4$s, Skipped: %5$s, Failed: %6$s', 'iwp-offloader'),
+                    'complete'          => __('Migration complete. Total: %1$s, Migrated: %2$s, Skipped: %3$s, Failed: %4$s', 'iwp-offloader'),
+                    'timeout'           => __('The request timed out because the server took too long to respond.', 'iwp-offloader'),
+                ),
             )
         );
 
-        // Add some basic CSS
+        // Add styles for migration status messages.
         wp_add_inline_style('wp-admin', '
             .iwp-migration-status {
                 margin-top: 10px;
@@ -110,14 +192,16 @@ function iwp_offloader_admin_scripts($hook)
 add_action('admin_enqueue_scripts', 'iwp_offloader_admin_scripts');
 
 /**
- * Handler AJAX untuk tes koneksi R2
+ * Handle AJAX requests to test the storage connection.
  */
 function iwp_offloader_ajax_test_connection()
 {
-    check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce');
+    if (!current_user_can('manage_options') || !check_ajax_referer('iwp_offloader_test_connection_nonce', 'nonce', false)) {
+        wp_send_json_error(array('message' => __('You are not allowed to perform this action, or your session has expired.', 'iwp-offloader')), 403);
+    }
 
-    $posted_settings = isset($_POST['settings']) ? $_POST['settings'] : array();
-    $options = array_merge(get_option(IWP_OFFLOADER_SETTINGS_KEY, array()), $posted_settings);
+    $posted_settings = isset($_POST['settings']) && is_array($_POST['settings']) ? wp_unslash($_POST['settings']) : array();
+    $options = array_merge(get_option(IWP_OFFLOADER_SETTINGS_KEY, array()), iwp_offloader_sanitize_settings($posted_settings));
 
     $result = iwp_offloader_test_r2_connection($options);
 
@@ -129,17 +213,18 @@ function iwp_offloader_ajax_test_connection()
 }
 
 /**
- * Handler AJAX untuk migrasi ke R2
+ * Handle AJAX requests to migrate media to storage.
  */
 function iwp_offloader_migrate_to_r2_callback()
 {
     if (!current_user_can('manage_options') || !check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
-        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+        wp_send_json_error(array('message' => __('You are not allowed to perform this action, or your session has expired.', 'iwp-offloader')), 403);
     }
 
-    $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
+    $page = isset($_POST['page']) ? max(1, absint($_POST['page'])) : 1;
     $limit = 10;
-    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+    $migration_action = isset($_POST['migration_action']) && is_scalar($_POST['migration_action']) ? sanitize_key(wp_unslash((string) $_POST['migration_action'])) : 'copy';
+    $migration_action = in_array($migration_action, array('copy', 'move'), true) ? $migration_action : 'copy';
 
     $result = iwp_offloader_migrate_to_r2_logic($page, $limit, $migration_action);
 
@@ -147,17 +232,18 @@ function iwp_offloader_migrate_to_r2_callback()
 }
 
 /**
- * Handler AJAX untuk migrasi dari R2
+ * Handle AJAX requests to restore media from storage.
  */
 function iwp_offloader_migrate_from_r2_callback()
 {
     if (!current_user_can('manage_options') || !check_ajax_referer('iwp_offloader_migration_nonce', 'nonce', false)) {
-        wp_send_json_error(array('message' => 'Anda tidak memiliki izin yang cukup atau sesi Anda telah kedaluwarsa.'));
+        wp_send_json_error(array('message' => __('You are not allowed to perform this action, or your session has expired.', 'iwp-offloader')), 403);
     }
 
-    $page = isset($_POST['page']) ? intval($_POST['page']) : 1;
+    $page = isset($_POST['page']) ? max(1, absint($_POST['page'])) : 1;
     $limit = 10;
-    $migration_action = isset($_POST['migration_action']) ? sanitize_text_field($_POST['migration_action']) : 'copy';
+    $migration_action = isset($_POST['migration_action']) && is_scalar($_POST['migration_action']) ? sanitize_key(wp_unslash((string) $_POST['migration_action'])) : 'copy';
+    $migration_action = in_array($migration_action, array('copy', 'move'), true) ? $migration_action : 'copy';
 
     $result = iwp_offloader_migrate_from_r2_logic($page, $limit, $migration_action);
 
@@ -165,7 +251,7 @@ function iwp_offloader_migrate_from_r2_callback()
 }
 
 /**
- * Mendaftarkan semua hook AJAX.
+ * Register AJAX hooks.
  */
 function iwp_offloader_register_ajax_hooks()
 {
@@ -175,12 +261,12 @@ function iwp_offloader_register_ajax_hooks()
 }
 add_action('init', 'iwp_offloader_register_ajax_hooks');
 
-// Tambahkan hook untuk intervensi unggahan media
+// Register media upload and deletion hooks.
 add_filter('wp_handle_upload', 'iwp_offloader_handle_upload');
 add_action('delete_attachment', 'iwp_offloader_delete_attachment_from_r2');
 
-// Tambahkan filter untuk memodifikasi metadata attachment
+// Filter attachment metadata after image generation.
 add_filter('wp_generate_attachment_metadata', 'iwp_offloader_modify_attachment_metadata', 10, 2);
 
-// Initialize the WP Integration
+// Initialize WordPress integration.
 new IWP_WP_Integration();
