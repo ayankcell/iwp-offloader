@@ -1,44 +1,61 @@
 <?php
-// Pastikan file tidak diakses secara langsung
+// Prevent direct access.
 if (!defined('ABSPATH')) {
     exit;
 }
 
 /**
- * Menambahkan menu pengaturan ke dashboard WordPress.
+ * Add the plugin settings page to the WordPress dashboard.
  */
 function iwp_offloader_add_admin_menu()
 {
     add_options_page(
-        'IWP Offloader Settings', // Judul halaman
-        'IWP Offloader',          // Teks menu
-        'manage_options',         // Kemampuan yang dibutuhkan untuk mengakses halaman
-        'iwp-offloader',          // Slug menu
-        'iwp_offloader_settings_page_callback' // Fungsi callback untuk menampilkan halaman
+        __('IWP Offloader Settings', 'iwp-offloader'),
+        __('IWP Offloader', 'iwp-offloader'),
+        'manage_options',
+        'iwp-offloader',
+        'iwp_offloader_settings_page_callback'
     );
 }
 add_action('admin_menu', 'iwp_offloader_add_admin_menu');
 
 /**
- * Mendaftarkan pengaturan plugin.
+ * Register plugin settings and fields.
  */
 function iwp_offloader_settings_init()
 {
     register_setting(
-        'iwp_offloader_group', // Nama grup pengaturan
-        'iwp_offloader_settings' // Nama opsi yang akan disimpan di database
+        'iwp_offloader_group',
+        'iwp_offloader_settings',
+        array('sanitize_callback' => 'iwp_offloader_sanitize_settings')
     );
 
     add_settings_section(
         'iwp_offloader_section_general', // ID section
-        'Pengaturan Cloudflare R2',      // Judul section
-        'iwp_offloader_section_general_callback', // Fungsi callback untuk deskripsi section
-        'iwp-offloader'                  // Halaman tempat section ditampilkan
+        __('Cloudflare R2 Settings', 'iwp-offloader'),
+        'iwp_offloader_section_general_callback', // Callback that renders the section description.
+        'iwp-offloader'
+    );
+
+    add_settings_field(
+        'admin_language',
+        __('Plugin Language', 'iwp-offloader'),
+        'iwp_offloader_select_callback',
+        'iwp-offloader',
+        'iwp_offloader_section_general',
+        array(
+            'name'    => 'admin_language',
+            'options' => array(
+                'en_US' => __('English', 'iwp-offloader'),
+                'id_ID' => __('Indonesian', 'iwp-offloader'),
+            ),
+            'description' => __('Choose the language used on this settings page. Save the setting to apply it.', 'iwp-offloader'),
+        )
     );
 
     add_settings_field(
         'upload_to_r2',
-        'Aktifkan Offload ke R2',
+        __('Enable R2 Offloading', 'iwp-offloader'),
         'iwp_offloader_toggle_upload_callback',
         'iwp-offloader',
         'iwp_offloader_section_general'
@@ -52,21 +69,21 @@ function iwp_offloader_settings_init()
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_endpoint',
-            'placeholder' => 'Contoh: https://<ACCOUNT_ID>.r2.cloudflarestorage.com',
-            'description' => 'Endpoint untuk Cloudflare R2 Anda.'
+            'placeholder' => __('Example: https://<ACCOUNT_ID>.r2.cloudflarestorage.com', 'iwp-offloader'),
+            'description' => __('Your Cloudflare R2 endpoint.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_bucket',
-        'Nama Bucket R2',
+        __('R2 Bucket Name', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_bucket',
-            'placeholder' => 'Contoh: sadiskon',
-            'description' => 'Nama bucket R2 Anda.'
+            'placeholder' => __('Example: my-bucket', 'iwp-offloader'),
+            'description' => __('Your R2 bucket name.', 'iwp-offloader')
         )
     );
 
@@ -78,8 +95,8 @@ function iwp_offloader_settings_init()
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_access_key',
-            'placeholder' => 'Contoh: 3065691d8165890632a7741614772c42',
-            'description' => 'Access Key ID dari kredensial R2 Anda.'
+            'placeholder' => __('Example: 0123456789abcdef', 'iwp-offloader'),
+            'description' => __('Access Key ID from your R2 credentials.', 'iwp-offloader')
         )
     );
 
@@ -91,74 +108,78 @@ function iwp_offloader_settings_init()
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_secret_key',
-            'placeholder' => 'Contoh: 998473633ba0540ba67963f524a7f0ee086765b0d0fc73b11fb1913df29bcab6',
-            'description' => 'Secret Access Key dari kredensial R2 Anda.'
+            'placeholder' => __('Enter your secret access key', 'iwp-offloader'),
+            'description' => __('Secret Access Key from your R2 credentials.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_bucket_url',
-        'URL Publik Bucket R2',
+        __('R2 Public Bucket URL', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_bucket_url',
-            'placeholder' => 'Contoh: https://seminung.sadiskon.com',
-            'description' => 'URL publik untuk bucket R2 Anda (misalnya, custom domain atau R2.dev public URL).'
+            'placeholder' => __('Example: https://media.example.com', 'iwp-offloader'),
+            'description' => __('Public URL for your bucket, such as a custom domain or an R2.dev public URL.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_region',
-        'Region R2',
+        __('R2 Region', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_region',
-            'placeholder' => 'Contoh: auto',
-            'description' => 'Region untuk R2 Anda. Untuk Cloudflare R2, umumnya adalah "auto".'
+            'placeholder' => __('Example: auto', 'iwp-offloader'),
+            'description' => __('Region for your storage service. Cloudflare R2 generally uses "auto".', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_upload_path_prefix',
-        'Prefix Folder R2',
+        __('R2 Key Prefix', 'iwp-offloader'),
         'iwp_offloader_text_input_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_upload_path_prefix',
-            'placeholder' => 'Contoh: media',
-            'description' => 'Opsional: Tentukan folder prefix di dalam bucket R2 untuk media.'
+            'placeholder' => __('Example: media', 'iwp-offloader'),
+            'description' => __('Optional folder prefix for media objects inside the bucket.', 'iwp-offloader')
         )
     );
 
     add_settings_field(
         'r2_object_acl',
-        'Object ACL',
+        __('Object ACL', 'iwp-offloader'),
         'iwp_offloader_select_callback',
         'iwp-offloader',
         'iwp_offloader_section_general',
         array(
             'name'        => 'r2_object_acl',
-            'options'     => array('private' => 'Private', 'public-read' => 'Public Read'),
-            'description' => 'Izin akses untuk objek yang diunggah. Pastikan bucket Anda mendukung "public-read" jika ingin menggunakannya.'
+            'options'     => array(
+                'none'       => __('Do not send an ACL header (recommended for R2)', 'iwp-offloader'),
+                'private'    => __('Private', 'iwp-offloader'),
+                'public-read' => __('Public Read', 'iwp-offloader'),
+            ),
+            'description' => __('Cloudflare R2 does not support S3 ACL headers. Leave this set to no ACL for R2; other S3-compatible services may support these options.', 'iwp-offloader')
         )
     );
 
-    // Bagian untuk integrasi CDN
+    // Register CDN settings.
     add_settings_section(
         'iwp_offloader_section_cdn',
-        'Pengaturan CDN',
+        __('CDN Settings', 'iwp-offloader'),
         'iwp_offloader_section_cdn_callback',
         'iwp-offloader'
     );
 
     add_settings_field(
         'cdn_option',
-        'Pilihan CDN',
+        __('Image CDN', 'iwp-offloader'),
         'iwp_offloader_cdn_option_callback',
         'iwp-offloader',
         'iwp_offloader_section_cdn'
@@ -166,35 +187,35 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'wsrv_nl_crop_position',
-        'Posisi Crop Default',
+        __('Default Crop Position', 'iwp-offloader'),
         'iwp_offloader_select_callback',
         'iwp-offloader',
         'iwp_offloader_section_cdn',
         array(
             'name'        => 'wsrv_nl_crop_position',
             'options'     => array(
-                'center' => 'Tengah (Default)',
-                'top'    => 'Atas',
-                'bottom' => 'Bawah',
-                'left'   => 'Kiri',
-                'right'  => 'Kanan',
-                'auto'   => 'Otomatis'
+                'center' => __('Center (Default)', 'iwp-offloader'),
+                'top'    => __('Top', 'iwp-offloader'),
+                'bottom' => __('Bottom', 'iwp-offloader'),
+                'left'   => __('Left', 'iwp-offloader'),
+                'right'  => __('Right', 'iwp-offloader'),
+                'auto'   => __('Automatic', 'iwp-offloader')
             ),
-            'description' => 'Tentukan posisi crop default untuk semua gambar.'
+            'description' => __('Default crop position for images.', 'iwp-offloader')
         )
     );
 
-    // --- Bagian baru untuk fitur migrasi media ---
+    // Register media migration controls.
     add_settings_section(
         'iwp_offloader_section_migration', // ID section
-        'Migrasi Media',                // Judul section
-        'iwp_offloader_section_migration_callback', // Callback
-        'iwp-offloader'                  // Halaman
+        __('Media Migration', 'iwp-offloader'),
+        'iwp_offloader_section_migration_callback',
+        'iwp-offloader'
     );
 
     add_settings_field(
         'migrate_to_r2_button',
-        'Migrasi ke R2',
+        __('Migrate to R2', 'iwp-offloader'),
         'iwp_offloader_migrate_to_r2_button_callback',
         'iwp-offloader',
         'iwp_offloader_section_migration'
@@ -202,7 +223,7 @@ function iwp_offloader_settings_init()
 
     add_settings_field(
         'migrate_from_r2_button',
-        'Migrasi dari R2',
+        __('Migrate from R2', 'iwp-offloader'),
         'iwp_offloader_migrate_from_r2_button_callback',
         'iwp-offloader',
         'iwp_offloader_section_migration'
@@ -212,7 +233,7 @@ function iwp_offloader_settings_init()
 add_action('admin_init', 'iwp_offloader_settings_init');
 
 /**
- * Callback untuk halaman pengaturan plugin.
+ * Render the plugin settings page.
  */
 function iwp_offloader_settings_page_callback()
 {
@@ -224,37 +245,37 @@ function iwp_offloader_settings_page_callback()
             <?php
             settings_fields('iwp_offloader_group');
             do_settings_sections('iwp-offloader');
-            submit_button('Simpan Pengaturan');
+            submit_button(__('Save Settings', 'iwp-offloader'));
             ?>
         </form>
         <hr>
-        <h3>Tes Koneksi</h3>
-        <p>Gunakan tombol ini untuk menguji apakah kredensial R2 Anda valid.</p>
-        <button id="iwp-offloader-test-connection" class="button button-secondary">Uji Koneksi</button>
+        <h3><?php echo esc_html__('Test Connection', 'iwp-offloader'); ?></h3>
+        <p><?php echo esc_html__('Use this button to check whether your storage credentials are valid.', 'iwp-offloader'); ?></p>
+        <button id="iwp-offloader-test-connection" class="button button-secondary"><?php echo esc_html__('Test Connection', 'iwp-offloader'); ?></button>
         <div id="iwp-offloader-test-result"></div>
     </div>
 <?php
 }
 
 /**
- * Callback untuk section pengaturan umum.
+ * Render the storage settings section description.
  */
 function iwp_offloader_section_general_callback()
 {
-    echo '<p>Masukkan detail koneksi Cloudflare R2 Anda.</p>';
+    echo '<p>' . esc_html__('Enter your S3-compatible storage connection details.', 'iwp-offloader') . '</p>';
 }
 
 /**
- * Callback untuk section CDN.
+ * Render the image CDN settings section description.
  */
 function iwp_offloader_section_cdn_callback()
 {
-    echo '<p>Pilih satu layanan CDN untuk mengoptimalkan gambar Anda.</p>';
+    echo '<p>' . esc_html__('Choose an image service to optimize image delivery.', 'iwp-offloader') . '</p>';
 }
 
 /**
- * Callback untuk input teks pengaturan.
- * @param array $args Argumen field.
+ * Render a text settings field.
+ * @param array $args Field arguments.
  */
 function iwp_offloader_text_input_callback($args)
 {
@@ -272,8 +293,8 @@ function iwp_offloader_text_input_callback($args)
 }
 
 /**
- * Callback untuk toggle switch pengaturan.
- * @param array $args Argumen field.
+ * Render the upload offload toggle.
+ * @param array $args Field arguments.
  */
 function iwp_offloader_toggle_upload_callback($args)
 {
@@ -284,13 +305,13 @@ function iwp_offloader_toggle_upload_callback($args)
         <input type="checkbox" name="iwp_offloader_settings[upload_to_r2]" value="yes" <?php echo $checked; ?>>
         <span class="slider round"></span>
     </label>
-    <p class="description">Aktifkan ini untuk mengunggah media baru ke Cloudflare R2.</p>
+    <p class="description"><?php echo esc_html__('Enable this to upload new media to your configured storage bucket.', 'iwp-offloader'); ?></p>
 <?php
 }
 
 /**
- * Callback untuk select input.
- * @param array $args Argumen field.
+ * Render a select settings field.
+ * @param array $args Field arguments.
  */
 function iwp_offloader_select_callback($args)
 {
@@ -298,7 +319,7 @@ function iwp_offloader_select_callback($args)
     $name = isset($args['name']) ? $args['name'] : '';
     $field_options = isset($args['options']) ? $args['options'] : array();
     $description = isset($args['description']) ? $args['description'] : '';
-    $selected_value = isset($options[$name]) ? $options[$name] : '';
+    $selected_value = isset($options[$name]) ? $options[$name] : ('admin_language' === $name ? 'en_US' : '');
 ?>
     <select name="iwp_offloader_settings[<?php echo esc_attr($name); ?>]">
         <?php foreach ($field_options as $value => $label) : ?>
@@ -314,7 +335,7 @@ function iwp_offloader_select_callback($args)
 }
 
 /**
- * Callback untuk pilihan radio button CDN.
+ * Render the image CDN radio options.
  */
 function iwp_offloader_cdn_option_callback()
 {
@@ -322,77 +343,77 @@ function iwp_offloader_cdn_option_callback()
     $cdn_option = isset($options['cdn_option']) ? $options['cdn_option'] : 'none';
     ?>
     <fieldset>
-        <legend class="screen-reader-text"><span>Pilihan CDN</span></legend>
+        <legend class="screen-reader-text"><span><?php echo esc_html__('Image CDN', 'iwp-offloader'); ?></span></legend>
         <label>
             <input type="radio" name="iwp_offloader_settings[cdn_option]" value="none" <?php checked('none', $cdn_option); ?>>
-            Tidak menggunakan CDN
+            <?php echo esc_html__('Do not use a CDN', 'iwp-offloader'); ?>
         </label><br>
         <label>
             <input type="radio" name="iwp_offloader_settings[cdn_option]" value="wsrv_nl" <?php checked('wsrv_nl', $cdn_option); ?>>
-            wsrv.nl (Gratis, optimasi WebP)
+            <?php echo esc_html__('wsrv.nl (Free, WebP optimization)', 'iwp-offloader'); ?>
         </label><br>
         <label>
             <input type="radio" name="iwp_offloader_settings[cdn_option]" value="wpcom" <?php checked('wpcom', $cdn_option); ?>>
-            WP.com CDN (Gratis, optimasi WebP)
+            <?php echo esc_html__('WordPress.com CDN (Free, WebP optimization)', 'iwp-offloader'); ?>
         </label>
     </fieldset>
-    <p class="description">Pilih salah satu layanan CDN untuk mengoptimalkan gambar Anda.</p>
+    <p class="description"><?php echo esc_html__('Choose an image service to optimize image delivery.', 'iwp-offloader'); ?></p>
 <?php
 }
 
 /**
- * Callback untuk section migrasi media.
+ * Render the media migration section description.
  */
 function iwp_offloader_section_migration_callback()
 {
-    echo '<p>Gunakan fitur di bawah ini untuk memindahkan semua media dari direktori lokal ke Cloudflare R2, atau sebaliknya. Proses ini dilakukan secara bertahap untuk mencegah server timeout.</p>';
+    echo '<p>' . esc_html__('Use these tools to copy media between the local uploads directory and your storage bucket. Files are processed in batches to reduce the chance of server timeouts.', 'iwp-offloader') . '</p>';
 }
 
 /**
- * Callback untuk menampilkan tombol "Migrasi ke R2".
+ * Render controls for migrating media to storage.
  */
 function iwp_offloader_migrate_to_r2_button_callback()
 {
 ?>
-    <p class="description">Ini akan mencari semua file di `wp-content/uploads/` yang terdaftar di media library, dan mengunggahnya ke R2 jika belum ada.</p>
+    <p class="description"><?php echo esc_html__('Find Media Library files in the uploads directory and upload files that are not already marked as offloaded.', 'iwp-offloader'); ?></p>
 
     <label for="iwp-offloader-migration-to-r2-action-copy">
         <input type="radio" id="iwp-offloader-migration-to-r2-action-copy" name="iwp-offloader-migration-to-r2-action" value="copy" checked>
-        Salin dan biarkan file asal
+        <?php echo esc_html__('Copy and keep the local file', 'iwp-offloader'); ?>
     </label><br>
 
     <label for="iwp-offloader-migration-to-r2-action-move">
         <input type="radio" id="iwp-offloader-migration-to-r2-action-move" name="iwp-offloader-migration-to-r2-action" value="move">
-        Salin dan hapus file asal
+        <?php echo esc_html__('Copy and delete the local file', 'iwp-offloader'); ?>
     </label>
 
     <button id="iwp-offloader-migrate-to-r2" class="button button-primary" style="margin-top: 10px;">
-        Mulai Migrasi ke R2
+        <?php echo esc_html__('Start Migration to R2', 'iwp-offloader'); ?>
     </button>
     <div id="iwp-offloader-migration-to-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
 }
 
 /**
- * Callback untuk menampilkan tombol "Migrasi dari R2".
+ * Render controls for restoring media from storage.
  */
 function iwp_offloader_migrate_from_r2_button_callback()
 {
 ?>
-    <p class="description">Ini akan menyalin semua file dari Cloudflare R2 ke `wp-content/uploads/` berdasarkan data di media library.</p>
+    <p class="description"><?php echo esc_html__('Restore files from storage to the uploads directory using the Media Library records.', 'iwp-offloader'); ?></p>
 
     <label for="iwp-offloader-migration-from-r2-action-copy">
         <input type="radio" id="iwp-offloader-migration-from-r2-action-copy" name="iwp-offloader-migration-from-r2-action" value="copy" checked>
-        Salin dan biarkan file asal
+        <?php echo esc_html__('Copy and keep the remote file', 'iwp-offloader'); ?>
     </label><br>
 
     <label for="iwp-offloader-migration-from-r2-action-move">
         <input type="radio" id="iwp-offloader-migration-from-r2-action-move" name="iwp-offloader-migration-from-r2-action" value="move">
-        Salin dan hapus file asal (dari R2)
+        <?php echo esc_html__('Copy and delete the remote file', 'iwp-offloader'); ?>
     </label>
 
     <button id="iwp-offloader-migrate-from-r2" class="button button-secondary" style="margin-top: 10px; background-color: #e0e0e0;">
-        Mulai Salin dari R2
+        <?php echo esc_html__('Start Restore from R2', 'iwp-offloader'); ?>
     </button>
     <div id="iwp-offloader-migration-from-r2-result" class="iwp-offloader-migration-status"></div>
 <?php
