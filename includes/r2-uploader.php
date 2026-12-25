@@ -64,13 +64,19 @@ function iwp_offloader_handle_upload( $file ) {
 		return $file;
 	}
 
+	$file_name = isset( $file['name'] ) ? $file['name'] : ( isset( $file['file'] ) ? $file['file'] : '' );
+	if ( is_string( $file_name ) && 'zip' === strtolower( pathinfo( $file_name, PATHINFO_EXTENSION ) ) ) {
+		return $file;
+	}
+
 	// Process only supported media types.
 	if ( ! iwp_offloader_should_upload_file( $file ) ) {
 		return $file;
 	}
 
+	$relative_path = iwp_offloader_get_relative_upload_path( $file['file'] );
 	$object_key    = iwp_offloader_get_object_key( $file['file'], $options['r2_upload_path_prefix'] );
-	if ( '' === $object_key ) {
+	if ( false === $relative_path || '' === $object_key ) {
 		return $file;
 	}
 
@@ -83,8 +89,10 @@ function iwp_offloader_handle_upload( $file ) {
 	}
 
 	// Return the R2 URL so WordPress records the remote file location.
-	$r2_bucket_url = iwp_offloader_get_r2_prefixed_base_url( $options );
-	$r2_url        = rtrim( $r2_bucket_url, '/' ) . '/' . ltrim( $object_key, '/' );
+	$r2_url = iwp_offloader_get_public_object_url( $relative_path, $options );
+	if ( empty( $r2_url ) ) {
+		return $file;
+	}
 
 	$file['url'] = $r2_url;
 
@@ -520,12 +528,33 @@ function iwp_offloader_get_object_key( $file_path, $prefix ) {
 		return '';
 	}
 
-	$prefix = trim( str_replace( '\\', '/', sanitize_text_field( (string) $prefix ) ), '/' );
-	if ( in_array( '..', explode( '/', $prefix ), true ) ) {
+	$prefix = iwp_offloader_normalize_object_prefix( $prefix );
+	if ( false === $prefix ) {
 		return '';
 	}
 
 	return '' !== $prefix ? $prefix . '/' . $relative_path : $relative_path;
+}
+
+/**
+ * Normalize an optional object key prefix.
+ *
+ * @param mixed $prefix Prefix from the plugin settings.
+ * @return string|false Normalized prefix, or false when the value is invalid.
+ */
+function iwp_offloader_normalize_object_prefix( $prefix ) {
+	if ( ! is_scalar( $prefix ) ) {
+		return false;
+	}
+	$prefix   = trim( str_replace( '\\', '/', sanitize_text_field( (string) $prefix ) ), '/' );
+	$segments = explode( '/', $prefix );
+	if ( in_array( '..', $segments, true ) ) {
+		return false;
+	}
+	$segments = array_values( array_filter( $segments, static function ( $segment ) {
+		return '' !== $segment && '.' !== $segment;
+	} ) );
+	return implode( '/', $segments );
 }
 
 /**

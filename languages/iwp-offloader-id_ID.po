@@ -62,8 +62,8 @@ msgstr "URL Publik Bucket R2"
 msgid "Example: https://media.example.com"
 msgstr "Contoh: https://media.example.com"
 
-msgid "Public URL for your bucket, such as a custom domain or an R2.dev public URL."
-msgstr "URL publik bucket Anda, misalnya domain khusus atau URL publik R2.dev."
+msgid "Public URL for the bucket root, such as a custom domain or an R2.dev public URL. Do not include the key prefix here; the plugin adds it automatically."
+msgstr "URL publik root bucket, misalnya domain khusus atau URL publik R2.dev. Jangan sertakan prefix key di sini; plugin akan menambahkannya otomatis."
 
 msgid "R2 Region"
 msgstr "Region R2"

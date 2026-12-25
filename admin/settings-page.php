@@ -122,7 +122,7 @@ function iwp_offloader_settings_init()
         array(
             'name'        => 'r2_bucket_url',
             'placeholder' => __('Example: https://media.example.com', 'iwp-offloader'),
-            'description' => __('Public URL for your bucket, such as a custom domain or an R2.dev public URL.', 'iwp-offloader')
+            'description' => __('Public URL for the bucket root, such as a custom domain or an R2.dev public URL. Do not include the key prefix here; the plugin adds it automatically.', 'iwp-offloader')
         )
     );
 

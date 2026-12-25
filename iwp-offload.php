@@ -57,6 +57,11 @@ function iwp_offloader_sanitize_settings($input)
         }
     }
 
+    if (isset($sanitized['r2_upload_path_prefix'])) {
+        $prefix = iwp_offloader_normalize_object_prefix($sanitized['r2_upload_path_prefix']);
+        $sanitized['r2_upload_path_prefix'] = false === $prefix ? '' : $prefix;
+    }
+
     foreach (array('r2_endpoint', 'r2_bucket_url') as $field) {
         if (isset($input[$field]) && is_scalar($input[$field])) {
             $sanitized[$field] = esc_url_raw((string) $input[$field]);

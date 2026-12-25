@@ -215,12 +215,12 @@ function iwp_offloader_get_r2_url($url, $settings = null)
     $base_upload_url = trailingslashit($uploads_dir['baseurl']);
 
     // Remove WordPress size suffixes before mapping the URL to storage.
-    $cleaned_url = iwp_offloader_remove_image_dimensions_from_url($url);
+    $cleaned_url = preg_replace('/[?#].*$/', '', iwp_offloader_remove_image_dimensions_from_url($url));
 
     // Map only URLs that start with this site's uploads base URL.
     if (iwp_offloader_is_local_url($cleaned_url)) {
-        $relative_path = substr($cleaned_url, strlen($base_upload_url));
-        return rtrim($r2_prefixed_base_url, '/') . '/' . ltrim($relative_path, '/');
+        $relative_path = rawurldecode(substr($cleaned_url, strlen($base_upload_url)));
+        return iwp_offloader_get_public_object_url($relative_path, $settings);
     }
 
     // Remove size suffixes from URLs that already use the configured R2 base URL.
@@ -248,19 +248,58 @@ function iwp_offloader_remove_image_dimensions_from_url($url)
 function iwp_offloader_get_r2_prefixed_base_url($settings)
 {
     $base_url = isset($settings['r2_bucket_url']) ? esc_url_raw($settings['r2_bucket_url']) : '';
-    $prefix = isset($settings['r2_upload_path_prefix']) ? trim(sanitize_text_field($settings['r2_upload_path_prefix']), '/') : '';
+    $prefix = iwp_offloader_normalize_object_prefix(isset($settings['r2_upload_path_prefix']) ? $settings['r2_upload_path_prefix'] : '');
 
-    if (empty($base_url)) {
+    if (empty($base_url) || false === $prefix) {
         return '';
     }
 
     $base_url = rtrim($base_url, '/');
 
-    if (!empty($prefix)) {
-        $base_url .= '/' . $prefix;
+    if ('' !== $prefix) {
+        $base_url .= '/' . iwp_offloader_encode_object_path($prefix);
     }
 
     return $base_url;
+}
+
+/**
+ * Build a public URL for an object path relative to the uploads directory.
+ *
+ * @param string $file_path Relative or absolute uploads file path.
+ * @param array  $settings  Plugin settings.
+ * @return string Public object URL, or an empty string for an invalid path.
+ */
+function iwp_offloader_get_public_object_url($file_path, $settings)
+{
+    $prefix = iwp_offloader_normalize_object_prefix(isset($settings['r2_upload_path_prefix']) ? $settings['r2_upload_path_prefix'] : '');
+    if (false === $prefix) {
+        return '';
+    }
+
+    $object_key = iwp_offloader_get_object_key($file_path, $prefix);
+    if ('' === $object_key) {
+        return '';
+    }
+
+    $relative_path = '' !== $prefix ? substr($object_key, strlen($prefix) + 1) : $object_key;
+    $base_url = iwp_offloader_get_r2_prefixed_base_url($settings);
+    if ('' === $base_url) {
+        return '';
+    }
+
+    return trailingslashit($base_url) . iwp_offloader_encode_object_path($relative_path);
+}
+
+/**
+ * URL-encode each object path segment while preserving path separators.
+ *
+ * @param string $path Object path.
+ * @return string Encoded object path.
+ */
+function iwp_offloader_encode_object_path($path)
+{
+    return implode('/', array_map('rawurlencode', explode('/', $path)));
 }
 
 /**
@@ -285,6 +324,7 @@ function iwp_offloader_is_offloaded_url($url)
         return false;
     }
 
-    $attachment_id = attachment_url_to_postid(iwp_offloader_remove_image_dimensions_from_url($url));
+    $cleaned_url = preg_replace('/[?#].*$/', '', iwp_offloader_remove_image_dimensions_from_url($url));
+    $attachment_id = attachment_url_to_postid($cleaned_url);
     return $attachment_id > 0 && '1' === get_post_meta($attachment_id, 'iwp_offloaded_to_r2', true);
 }
